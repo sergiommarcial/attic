@@ -2,7 +2,7 @@
 //!
 //! The stream runs on its own thread's run loop and hands each callback to
 //! the caller as one [`EventBatch`] over a channel. Events are folder-level
-//! (no per-file flag), which is what [`crate::apply::apply_batch`] wants. All
+//! (no per-file flag), which is what [`crate::inventory::apply_batch`] wants. All
 //! FFI for FSEvents lives in this file.
 
 use std::ffi::{CStr, OsStr, c_char, c_void};
@@ -23,8 +23,9 @@ use core_foundation_sys::runloop::{
 };
 use core_foundation_sys::string::{CFStringCreateWithBytes, CFStringRef, kCFStringEncodingUTF8};
 
-use crate::events::{Change, EventBatch, EventSource};
-use crate::{AtticError, Result};
+use super::events::EventSource;
+use crate::inventory::{Change, EventBatch};
+use crate::kernel::{AtticError, Result};
 
 type StreamRef = *mut c_void;
 type Callback = extern "C" fn(StreamRef, *mut c_void, usize, *mut c_void, *const u32, *const u64);

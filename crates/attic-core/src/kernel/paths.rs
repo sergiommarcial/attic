@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{AtticError, Result};
+use super::error::{AtticError, Result};
 
 /// The files attic reads and writes.
 #[derive(Debug, Clone, PartialEq, Eq)]

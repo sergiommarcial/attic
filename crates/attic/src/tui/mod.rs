@@ -5,14 +5,12 @@ pub mod ui;
 
 use std::time::Duration;
 
-use attic_core::disk;
-use attic_core::events::{APPLIED_BATCHES, LAST_EVENT_ID};
-use attic_core::probe::{CachedProbe, SystemProbe};
-use attic_core::scan::now;
-use attic_core::service::{load_config, roots};
-use attic_core::store::Store;
+use attic_core::inventory::{Store, volume_usage};
+use attic_core::kernel::now;
+use attic_core::kernel::{AtticError, Paths, Result};
+use attic_core::kernel::{load_config, roots};
+use attic_core::suggestions::{CachedProbe, SystemProbe};
 use attic_core::trash::FinderTrasher;
-use attic_core::{AtticError, Paths, Result};
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use crate::commands::agent_loaded;
@@ -35,7 +33,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         paths: paths.clone(),
         cfg,
         now: now(),
-        disk: disk::usage(&paths.home)?,
+        disk: volume_usage(&paths.home)?,
         agent_loaded: agent_loaded(),
     };
     let mut store = Store::open(&paths.db)?;
@@ -50,7 +48,7 @@ pub fn run(paths: &Paths) -> Result<()> {
     })?;
     let result = (|| -> Result<()> {
         let terminal_error = |e: std::io::Error| AtticError::io("terminal", e);
-        let mut seen = stamp(&store)?;
+        let mut seen = store.activity()?;
         loop {
             terminal
                 .draw(|f| ui::draw(f, &app, &ctx.paths.home))
@@ -76,11 +74,11 @@ pub fn run(paths: &Paths) -> Result<()> {
                     }
                 }
             } else {
-                let current = stamp(&store)?;
+                let current = store.activity()?;
                 if current != seen {
                     seen = current;
                     ctx.now = now();
-                    ctx.disk = disk::usage(&ctx.paths.home)?;
+                    ctx.disk = volume_usage(&ctx.paths.home)?;
                     ctx.agent_loaded = agent_loaded();
                     app.reload(&store, &ctx, &probe)?;
                 }
@@ -89,14 +87,4 @@ pub fn run(paths: &Paths) -> Result<()> {
     })();
     ratatui::restore();
     result
-}
-
-/// Changes whenever the service has written something worth redrawing.
-fn stamp(store: &Store) -> Result<[Option<String>; 4]> {
-    Ok([
-        store.meta(LAST_EVENT_ID)?,
-        store.meta(APPLIED_BATCHES)?,
-        store.meta("full_scan_done_at")?,
-        store.meta("scan_progress")?,
-    ])
 }

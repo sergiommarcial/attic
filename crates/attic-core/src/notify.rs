@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 use std::process::Command;
 
-use crate::units::human;
-use crate::{AtticError, Config, Result};
+use crate::kernel::human;
+use crate::kernel::{AtticError, Config, Result};
 
 const DAY: i64 = 86_400;
 
@@ -101,7 +101,7 @@ pub fn applescript(title: &str, body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Config;
+    use crate::kernel::Config;
 
     const GB: u64 = 1_000_000_000;
     const DAY: i64 = 86_400;

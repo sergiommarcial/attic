@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use ::trash::TrashContext;
 use ::trash::macos::{DeleteMethod, TrashContextExtMacos};
 
-use crate::store::Store;
-use crate::{AtticError, Result};
+use crate::inventory::Store;
+use crate::kernel::{AtticError, Result};
 
 /// Moves a path to the Trash.
 pub trait Trasher {

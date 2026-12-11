@@ -11,7 +11,9 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
-use crate::{AtticError, Result};
+use super::entry::{Entry, Flags, Kind};
+use super::totals::{self, Delta, bytes, descendant_range};
+use crate::kernel::{AtticError, Result};
 
 const SCHEMA_VERSION: i64 = 1;
 const JOURNAL_SIZE_LIMIT: i64 = 64 * 1024 * 1024;
@@ -41,66 +43,6 @@ const COLUMNS: &str =
 /// `size` covers both folders and files and lets SQLite use `entries_size`.
 const CANDIDATES_SQL: &str = "SELECT path, kind, size, files, small_files, small_bytes, \
      newest_mtime, last_used, flags FROM entries WHERE size >= ?1";
-
-/// A folder or a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Kind {
-    /// A folder.
-    Dir,
-    /// A file.
-    File,
-}
-
-/// Facts about a folder or file worth keeping.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
-pub struct Flags(u32);
-
-impl Flags {
-    /// Holds a `CACHEDIR.TAG`: its contents can be rebuilt.
-    pub const CACHEDIR: Flags = Flags(1);
-    /// Holds a `.git` directory.
-    pub const GIT: Flags = Flags(2);
-    /// Could not be read; its size is unknown.
-    pub const UNREADABLE: Flags = Flags(4);
-
-    /// No flags.
-    pub const fn empty() -> Flags {
-        Flags(0)
-    }
-
-    /// Whether every flag in `other` is set.
-    pub const fn contains(self, other: Flags) -> bool {
-        self.0 & other.0 == other.0
-    }
-
-    /// Sets the flags in `other`.
-    pub fn insert(&mut self, other: Flags) {
-        self.0 |= other.0;
-    }
-}
-
-/// One stored folder or file. Times are unix seconds.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
-    /// Absolute path.
-    pub path: PathBuf,
-    /// Folder or file.
-    pub kind: Kind,
-    /// Allocated bytes; for a folder, everything below it.
-    pub size: u64,
-    /// Files below a folder (1 for a file).
-    pub files: u64,
-    /// A folder's direct files under the minimum size, which have no row.
-    pub small_files: u64,
-    /// Their bytes.
-    pub small_bytes: u64,
-    /// The newest modification time at or below this entry.
-    pub newest_mtime: i64,
-    /// When it was last used, if Spotlight knows.
-    pub last_used: Option<i64>,
-    /// See [`Flags`].
-    pub flags: Flags,
-}
 
 /// The database.
 #[derive(Debug)]
@@ -278,7 +220,7 @@ impl Store {
         Ok(query(
             &self.conn,
             &format!("SELECT {COLUMNS} FROM entries WHERE flags & ?1 != 0 ORDER BY path"),
-            params![Flags::UNREADABLE.0],
+            params![Flags::UNREADABLE.bits()],
         )?
         .into_iter()
         .map(|e| e.path)
@@ -302,7 +244,7 @@ impl Store {
     /// # Errors
     ///
     /// [`AtticError::Db`].
-    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+    pub(super) fn meta(&self, key: &str) -> Result<Option<String>> {
         self.reader().meta(key)
     }
 
@@ -311,7 +253,7 @@ impl Store {
     /// # Errors
     ///
     /// [`AtticError::Db`].
-    pub fn set_meta(&mut self, key: &str, value: &str) -> Result<()> {
+    pub(super) fn set_meta(&mut self, key: &str, value: &str) -> Result<()> {
         self.transaction(|tx| tx.set_meta(key, value))
     }
 
@@ -369,7 +311,7 @@ impl Tx<'_> {
     /// # Errors
     ///
     /// [`AtticError::Db`].
-    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+    pub(super) fn meta(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .conn
             .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |r| {
@@ -383,7 +325,7 @@ impl Tx<'_> {
     /// # Errors
     ///
     /// [`AtticError::Db`].
-    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+    pub(super) fn set_meta(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO meta (key, value) VALUES (?1, ?2)
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -410,7 +352,7 @@ impl Tx<'_> {
             }
             self.insert(e)?;
         }
-        self.add_to_ancestors(root, new.0 - old_size, new.1 - old_files, new.2)
+        self.move_ancestors(root, Delta::replacing((old_size, old_files), new))
     }
 
     /// Writes one row, leaving the rows below it alone, and moves the
@@ -421,14 +363,10 @@ impl Tx<'_> {
     ///
     /// [`AtticError::Db`].
     pub fn put_entry(&self, entry: &Entry) -> Result<()> {
-        let (old_size, old_files) = self.totals(&entry.path)?;
+        let old = self.totals(&entry.path)?;
         self.insert(entry)?;
-        self.add_to_ancestors(
-            &entry.path,
-            entry.size as i64 - old_size,
-            entry.files as i64 - old_files,
-            entry.newest_mtime,
-        )
+        let new = (entry.size as i64, entry.files as i64, entry.newest_mtime);
+        self.move_ancestors(&entry.path, Delta::replacing(old, new))
     }
 
     fn insert(&self, e: &Entry) -> Result<()> {
@@ -451,7 +389,7 @@ impl Tx<'_> {
                 e.small_bytes as i64,
                 e.newest_mtime,
                 e.last_used,
-                e.flags.0,
+                e.flags.bits(),
             ])?;
         Ok(())
     }
@@ -467,7 +405,7 @@ impl Tx<'_> {
     pub fn remove_subtree(&self, path: &Path) -> Result<u64> {
         let (size, files) = self.totals(path)?;
         self.delete_subtree(path)?;
-        self.add_to_ancestors(path, -size, -files, 0)?;
+        self.move_ancestors(path, Delta::removal(size, files))?;
         Ok(size as u64)
     }
 
@@ -492,8 +430,8 @@ impl Tx<'_> {
         Ok(())
     }
 
-    fn add_to_ancestors(&self, path: &Path, size: i64, files: i64, newest: i64) -> Result<()> {
-        if size == 0 && files == 0 && newest == 0 {
+    fn move_ancestors(&self, path: &Path, delta: Delta) -> Result<()> {
+        if delta.is_none() {
             return Ok(());
         }
         let mut update = self.conn.prepare_cached(
@@ -501,30 +439,16 @@ impl Tx<'_> {
              SET size = size + ?1, files = files + ?2, newest_mtime = MAX(newest_mtime, ?3)
              WHERE path = ?4",
         )?;
-        for ancestor in path.ancestors().skip(1) {
-            update.execute(params![size, files, newest, bytes(ancestor)])?;
+        for ancestor in totals::ancestors(path) {
+            update.execute(params![
+                delta.size,
+                delta.files,
+                delta.newest,
+                bytes(ancestor)
+            ])?;
         }
         Ok(())
     }
-}
-
-fn bytes(path: &Path) -> &[u8] {
-    path.as_os_str().as_bytes()
-}
-
-/// Rows strictly below `root` sort between `root/` and `root0` (`0` is the
-/// byte after `/`), so a byte range finds them without `LIKE`, whose `%`
-/// and `_` would match inside file names.
-fn descendant_range(root: &Path) -> (Vec<u8>, Vec<u8>) {
-    let mut low = bytes(root).to_vec();
-    if low.last() != Some(&b'/') {
-        low.push(b'/');
-    }
-    let mut high = low.clone();
-    if let Some(last) = high.last_mut() {
-        *last = b'0';
-    }
-    (low, high)
 }
 
 fn query(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Entry>> {
@@ -549,7 +473,7 @@ fn entry(row: &Row) -> rusqlite::Result<Entry> {
         small_bytes: count(5)?,
         newest_mtime: row.get(6)?,
         last_used: row.get(7)?,
-        flags: Flags(row.get(8)?),
+        flags: Flags::from_bits(row.get(8)?),
     })
 }
 

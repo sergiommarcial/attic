@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use attic_core::{AtticError, Paths, Result};
+use attic_core::kernel::{AtticError, Paths, Result};
 
 use crate::commands::full_disk_access_hint;
 

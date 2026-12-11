@@ -3,11 +3,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use attic_core::Config;
-use attic_core::apply::apply_batch;
-use attic_core::events::{Change, EventBatch};
-use attic_core::scan::full_scan;
-use attic_core::store::{Entry, Store};
+use attic_core::inventory::apply_batch;
+use attic_core::inventory::full_scan;
+use attic_core::inventory::{Change, EventBatch};
+use attic_core::inventory::{Entry, Store};
+use attic_core::kernel::Config;
 
 fn write(path: &Path, bytes: usize) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -164,10 +164,7 @@ fn vanished_dir_removed() {
 fn last_id_persisted_with_changes() {
     let (_d, home, mut store) = setup();
     apply(&mut store, &home, &batch(&[(&home.join("docs"), false)]));
-    assert_eq!(
-        store.meta("fsevents_last_id").unwrap().as_deref(),
-        Some("42")
-    );
+    assert_eq!(store.resume_point().unwrap(), Some(42));
 }
 
 #[test]

@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crate::probe::Probe;
-use crate::store::{Entry, Flags, Kind};
+use super::probe::Probe;
+use crate::inventory::{Entry, Flags, Kind};
 
 /// How many suggestions the terminal app shows, and the notification total
 /// is summed over.

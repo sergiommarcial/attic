@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::events::{Change, EventBatch};
+use crate::inventory::{Change, EventBatch};
 
 /// Seconds a folder must be left alone before it is rescanned.
 pub const QUIET: i64 = 5;
@@ -153,7 +153,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{MAX_WAIT, Pending, QUIET};
-    use crate::events::{Change, EventBatch};
+    use crate::inventory::{Change, EventBatch};
 
     fn batch(dirs: &[(&str, bool)], id: u64) -> EventBatch {
         EventBatch {

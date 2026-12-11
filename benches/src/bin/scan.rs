@@ -6,8 +6,8 @@
 use std::path::Path;
 
 use attic_bench::{Scenario, measure, print_list, write_files};
-use attic_core::Config;
-use attic_core::scan::scan_subtree;
+use attic_core::kernel::Config;
+use attic_core::inventory::scan_subtree;
 
 const DEFAULT_MIN: u64 = 500_000_000;
 

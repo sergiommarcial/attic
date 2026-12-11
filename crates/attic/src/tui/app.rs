@@ -3,15 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use attic_core::disk::{self, DiskUsage};
-use attic_core::probe::{NoProbe, Probe};
-use attic_core::store::{Entry, Kind, Store};
-use attic_core::suggest::{
-    LIST_LEN, Suggestion, Suggestions, Warning, assess, is_protected, suggest,
+use attic_core::inventory::{DiskUsage, Entry, Kind, Store, volume_usage};
+use attic_core::kernel::{Config, Paths, Result, human};
+use attic_core::suggestions::{
+    LIST_LEN, NoProbe, Probe, Suggestion, Suggestions, Warning, assess, is_protected, suggest,
 };
 use attic_core::trash::{TrashOutcome, Trasher, move_to_trash};
-use attic_core::units::human;
-use attic_core::{Config, Paths, Result};
 use ratatui::crossterm::event::KeyCode;
 
 use super::ui::display_path;
@@ -156,7 +153,7 @@ impl App {
     ///
     /// # Errors
     ///
-    /// [`attic_core::AtticError::Db`] when the store fails.
+    /// [`attic_core::kernel::AtticError::Db`] when the store fails.
     pub fn load(store: &Store, ctx: &Context) -> Result<App> {
         let mut app = App {
             view: View::Overview,
@@ -183,7 +180,7 @@ impl App {
     ///
     /// # Errors
     ///
-    /// [`attic_core::AtticError::Db`] when the store fails.
+    /// [`attic_core::kernel::AtticError::Db`] when the store fails.
     pub fn reload(&mut self, store: &Store, ctx: &Context, probe: &dyn Probe) -> Result<()> {
         self.banners = banners(store, ctx)?;
         self.unreadable = store.unreadable()?;
@@ -238,7 +235,7 @@ impl App {
                 .filter(|e| e.small_files > 0)
                 .map(|e| (e.small_files, e.small_bytes));
             self.browse_disk = (!dir.starts_with(&ctx.paths.home))
-                .then(|| disk::usage(&dir).ok())
+                .then(|| volume_usage(&dir).ok())
                 .flatten();
         }
         self.selected = self.selected.min(self.rows().len().saturating_sub(1));
@@ -287,7 +284,7 @@ impl App {
     ///
     /// # Errors
     ///
-    /// [`attic_core::AtticError::Db`] when reloading from the store fails;
+    /// [`attic_core::kernel::AtticError::Db`] when reloading from the store fails;
     /// a failed cleanup is shown as a message, not returned.
     pub fn on_key(&mut self, key: KeyCode, ctx: &Context, deps: &mut Deps) -> Result<Flow> {
         match self.view.clone() {
@@ -444,16 +441,13 @@ impl App {
 
 fn banners(store: &Store, ctx: &Context) -> Result<Vec<String>> {
     let mut out = Vec::new();
-    let progress = store.meta("scan_progress")?.filter(|p| !p.is_empty());
-    if let Some(p) = &progress {
-        let mut parts = p.splitn(3, ' ');
-        let dirs = parts.next().unwrap_or("0");
-        let bytes = parts.next().and_then(|b| b.parse().ok()).unwrap_or(0);
+    if let Some(p) = store.scan_progress()? {
         out.push(format!(
-            "Scanning: {dirs} folders, {} so far.",
-            human(bytes)
+            "Scanning: {} folders, {} so far.",
+            p.dirs,
+            human(p.bytes)
         ));
-    } else if store.meta("full_scan_done_at")?.is_none() {
+    } else if store.scan_done_at()?.is_none() {
         out.push(
             "No scan yet. Run `attic scan`, or `attic install` to run attic in the background."
                 .into(),
@@ -516,12 +510,13 @@ pub(crate) mod tests {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime};
 
-    use attic_core::disk::DiskUsage;
-    use attic_core::probe::FakeProbe;
-    use attic_core::scan::{full_scan, now};
-    use attic_core::store::Store;
+    use attic_core::inventory::DiskUsage;
+    use attic_core::inventory::Store;
+    use attic_core::inventory::full_scan;
+    use attic_core::kernel::now;
+    use attic_core::kernel::{Config, Paths};
+    use attic_core::suggestions::FakeProbe;
     use attic_core::trash::RecordingTrasher;
-    use attic_core::{Config, Paths};
     use ratatui::crossterm::event::KeyCode;
 
     pub(crate) struct Fixture {
@@ -639,7 +634,7 @@ pub(crate) mod tests {
         assert_eq!(first(&app2), f.home.join("old"));
         write(&f.home.join("fresh/c.bin"), 900_000, true);
         let mut f2 = f;
-        attic_core::scan::full_scan(
+        attic_core::inventory::full_scan(
             &mut f2.store,
             std::slice::from_ref(&f2.home),
             &f2.ctx.cfg,
@@ -749,7 +744,7 @@ pub(crate) mod tests {
         let mut f = fixture();
         fs::create_dir_all(f.home.join("Music/old")).unwrap();
         fs::write(f.home.join("Music/old/song.bin"), vec![1u8; 400_000]).unwrap();
-        attic_core::scan::full_scan(
+        attic_core::inventory::full_scan(
             &mut f.store,
             std::slice::from_ref(&f.home),
             &f.ctx.cfg,
@@ -775,7 +770,7 @@ pub(crate) mod tests {
         let mut row = f.store.get(&f.home.join("old")).unwrap().unwrap();
         row.path = locked.clone();
         row.size = 0;
-        row.flags.insert(attic_core::store::Flags::UNREADABLE);
+        row.flags.insert(attic_core::inventory::Flags::UNREADABLE);
         f.store.transaction(|tx| tx.put_entry(&row)).unwrap();
         let mut app = f.app();
         assert!(

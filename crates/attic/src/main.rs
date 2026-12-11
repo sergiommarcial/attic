@@ -6,7 +6,7 @@ mod tui;
 
 use std::process::ExitCode;
 
-use attic_core::Paths;
+use attic_core::kernel::Paths;
 use clap::{Parser, Subcommand};
 
 /// See where your disk space went and clean it up.

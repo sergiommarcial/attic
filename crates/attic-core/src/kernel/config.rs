@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::units::parse_size;
-use crate::{AtticError, Result};
+use super::error::{AtticError, Result};
+use super::paths::Paths;
+use super::units::parse_size;
 
 /// What the config file can change. Every key is optional.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +117,53 @@ fn expand(path: &str, home: &Path) -> PathBuf {
         Some(rest) if rest.starts_with('/') => home.join(&rest[1..]),
         _ => PathBuf::from(path),
     }
+}
+
+/// The config file's settings (the defaults when it is bad, with the
+/// reason on stderr), with attic's own folder excluded.
+pub fn load_config(paths: &Paths) -> Config {
+    let cfg = Config::load(&paths.config, &paths.home).unwrap_or_else(|e| {
+        eprintln!("attic: {e}; using the defaults");
+        Config::default()
+    });
+    with_own_files_excluded(cfg, paths)
+}
+
+/// The config file's settings as [`load_config`] reads them, but a bad file is
+/// an error, so a running service can keep the last good one.
+///
+/// # Errors
+///
+/// [`AtticError::Config`] when the file cannot be read or parsed.
+pub fn reload_config(paths: &Paths) -> Result<Config> {
+    Ok(with_own_files_excluded(
+        Config::load(&paths.config, &paths.home)?,
+        paths,
+    ))
+}
+
+/// Never scanned or suggested: attic's database folder, which churns while
+/// it scans and is not the user's to clean, and the Trash, whose contents
+/// are already on their way out.
+fn with_own_files_excluded(mut cfg: Config, paths: &Paths) -> Config {
+    if let Some(own) = paths.db.parent() {
+        cfg.excludes.push(own.to_path_buf());
+    }
+    cfg.excludes.push(paths.home.join(".Trash"));
+    cfg
+}
+
+/// The home folder plus the configured roots, without repeats or roots
+/// inside another root.
+pub fn roots(cfg: &Config, home: &Path) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = Vec::new();
+    for root in std::iter::once(home.to_path_buf()).chain(cfg.roots.iter().cloned()) {
+        if !all.iter().any(|r| root.starts_with(r)) {
+            all.retain(|r| !r.starts_with(&root));
+            all.push(root);
+        }
+    }
+    all
 }
 
 #[cfg(test)]

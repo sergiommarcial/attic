@@ -6,14 +6,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use attic_core::events::LAST_EVENT_ID;
-use attic_core::fsevents::{FsEventSource, current_event_id};
+use attic_core::inventory::Store;
+use attic_core::inventory::full_scan;
+use attic_core::kernel::now;
+use attic_core::kernel::{AtticError, Paths, Result};
+use attic_core::kernel::{age, human};
+use attic_core::kernel::{load_config, roots};
 use attic_core::notify::OsascriptNotifier;
-use attic_core::scan::{full_scan, now};
-use attic_core::service::{Service, load_config, roots};
-use attic_core::store::Store;
-use attic_core::units::{age, human};
-use attic_core::{AtticError, Paths, Result};
+use attic_core::service::Service;
+use attic_core::watching::{FsEventSource, current_event_id};
 
 use crate::launchd::{SERVICE_LABELS, is_homebrew};
 use crate::tui::ui::display_path;
@@ -25,11 +26,11 @@ const LATENCY: Duration = Duration::from_secs(5);
 /// first, so a stored id always exists and the service's pending folders
 /// always have a floor to replay from.
 fn resume_id(store: &mut Store) -> Result<u64> {
-    if let Some(id) = store.meta(LAST_EVENT_ID)?.and_then(|v| v.parse().ok()) {
+    if let Some(id) = store.resume_point()? {
         return Ok(id);
     }
     let id = current_event_id();
-    store.set_meta(LAST_EVENT_ID, &id.to_string())?;
+    store.set_resume_point(id)?;
     Ok(id)
 }
 
@@ -100,10 +101,7 @@ pub fn status(paths: &Paths) -> Result<()> {
         return Ok(());
     }
     let store = Store::open(&paths.db)?;
-    match store
-        .meta("full_scan_done_at")?
-        .and_then(|v| v.parse::<i64>().ok())
-    {
+    match store.scan_done_at()? {
         Some(at) => println!("Last full scan: {}", ago(at)),
         None => println!("Last full scan: none finished yet"),
     }
@@ -181,18 +179,15 @@ mod tests {
         let mut store = Store::open_in_memory().unwrap();
         let id = resume_id(&mut store).unwrap();
         assert!(id > 0);
-        assert_eq!(
-            store.meta(LAST_EVENT_ID).unwrap().as_deref(),
-            Some(id.to_string().as_str())
-        );
+        assert_eq!(store.resume_point().unwrap(), Some(id));
     }
 
     #[test]
     fn a_stored_event_id_is_kept() {
         let mut store = Store::open_in_memory().unwrap();
-        store.set_meta(LAST_EVENT_ID, "1234").unwrap();
+        store.set_resume_point(1234).unwrap();
         assert_eq!(resume_id(&mut store).unwrap(), 1234);
-        assert_eq!(store.meta(LAST_EVENT_ID).unwrap().as_deref(), Some("1234"));
+        assert_eq!(store.resume_point().unwrap(), Some(1234));
     }
 
     #[test]

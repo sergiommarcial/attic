@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use attic_core::disk::DiskUsage;
-use attic_core::store::Kind;
-use attic_core::suggest::Warning;
-use attic_core::units::{age, human};
+use attic_core::inventory::DiskUsage;
+use attic_core::inventory::Kind;
+use attic_core::kernel::{age, human};
+use attic_core::suggestions::Warning;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
