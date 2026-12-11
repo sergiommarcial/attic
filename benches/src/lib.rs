@@ -6,6 +6,27 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
+/// The library items the programs measure, under one name whatever the
+/// library's layout. A base ref from before the domain contexts is built with
+/// `--cfg attic_flat_layout` (see `compare.py`).
+pub mod api {
+    #[cfg(not(attic_flat_layout))]
+    pub use attic_core::inventory::{Entry, Flags, Kind, Store, scan_subtree};
+    #[cfg(not(attic_flat_layout))]
+    pub use attic_core::kernel::Config;
+    #[cfg(not(attic_flat_layout))]
+    pub use attic_core::suggestions::{Probe, SystemProbe};
+
+    #[cfg(attic_flat_layout)]
+    pub use attic_core::Config;
+    #[cfg(attic_flat_layout)]
+    pub use attic_core::probe::{Probe, SystemProbe};
+    #[cfg(attic_flat_layout)]
+    pub use attic_core::scan::scan_subtree;
+    #[cfg(attic_flat_layout)]
+    pub use attic_core::store::{Entry, Flags, Kind, Store};
+}
+
 /// One thing to measure: `kind` is "typical" or "stress", `name` is what
 /// `run` takes, `what` is the row label in the comparison table.
 pub struct Scenario {

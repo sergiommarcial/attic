@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measures attic's speed on synthetic trees, optionally against a git ref.
 
-usage: compare.py [BASE_REF] [--runs N] [--only scan|probe] [--sync-lock]
+usage: compare.py [BASE_REF] [--runs N] [--only scan|probe|store] [--sync-lock]
 
 With BASE_REF (say origin/main, or the commit before a change) the script
 extracts that ref with `git archive`, builds the benchmark programs from
@@ -12,8 +12,12 @@ cold CPU, a little higher than an in-process loop would show; ratios agree).
 Trees are built once in a temp folder, never on the real disk, and removed
 at the end. The output is a markdown table, ready for a PR or the README.
 
-The base ref has to build with the current benchmark sources, so it can't be
-older than the API they use (attic_core::scan and attic_core::probe).
+The base ref is built with the current benchmark sources. They name the
+library through `attic_bench::api`, which follows the library's layout: a base
+from before the domain contexts (no `crates/attic-core/src/kernel/`) is built
+with `--cfg attic_flat_layout`, where `Config`, `scan` and `probe` sit at the
+top. A base older than the API the programs use (`scan_subtree`, `Probe`,
+`SystemProbe`) still can't be built.
 """
 import argparse
 import os
@@ -27,10 +31,10 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PROGRAMS = ["scan", "probe"]
+PROGRAMS = ["scan", "probe", "store"]
 # Versions must agree on these answers (row counts); a newer probe may
 # legitimately warn where an older one didn't.
-SAME_ANSWER = {"scan": True, "probe": False}
+SAME_ANSWER = {"scan": True, "probe": False, "store": True}
 # Below this a time is process noise and a ratio against it means nothing
 # (an older version that did no work at all).
 NOISE_FLOOR_MS = 0.2
@@ -105,10 +109,18 @@ def sync_lock(source):
     )
 
 
+def has_flat_layout(source):
+    """Whether the library in `source` predates the domain contexts, so the
+    benchmark programs must be built against its flat module names."""
+    return not (source / "crates/attic-core/src/kernel/mod.rs").is_file()
+
+
 def build(source, target_dir):
     """Builds the benchmark programs in `source` and returns their paths."""
     sync_lock(source)
     env = {**os.environ, "CARGO_TARGET_DIR": str(target_dir)}
+    if has_flat_layout(source):
+        env["RUSTFLAGS"] = f"{env.get('RUSTFLAGS', '')} --cfg attic_flat_layout".strip()
     subprocess.run(
         ["cargo", "build", "--release", "--locked", "--manifest-path", str(source / "benches/Cargo.toml")],
         check=True,

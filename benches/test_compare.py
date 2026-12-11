@@ -20,6 +20,15 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(compare.fmt_ms(329.2), "329 ms")
         self.assertEqual(compare.fmt_ms(2100), "2.1 s")
 
+    def test_a_checkout_without_contexts_has_the_flat_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp)
+            (source / "crates/attic-core/src").mkdir(parents=True)
+            self.assertTrue(compare.has_flat_layout(source))
+            (source / "crates/attic-core/src/kernel").mkdir()
+            (source / "crates/attic-core/src/kernel/mod.rs").write_text("")
+            self.assertFalse(compare.has_flat_layout(source))
+
     def test_a_run_line_is_parsed(self):
         self.assertEqual(compare.parse_run("146000 158.20 1240.50"), ("146000", 158.2, 1240.5))
 
