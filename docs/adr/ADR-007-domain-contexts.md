@@ -1,9 +1,7 @@
 # ADR-007: Domain contexts in attic-core
 
 **Status:** Accepted, built 2026-12-11. Behavior and tests are unchanged, and
-speed too: 2026-12-11, 15 runs against `origin/main` (0.2.0), every scenario
-within x0.99 to x1.03 (scan, probe, and a new `store` program for the
-ancestor-total writes).
+speed too: every scenario within x0.99 to x1.01 of 0.2.0 (see Speed).
 Amends [ADR-001](ADR-001-store-and-events.md) (its module list).
 
 ## Context
@@ -65,7 +63,9 @@ and a test fails on a forbidden import. This ADR applies it.
 9. **`crates/attic-core/tests/architecture.rs` enforces it:** no import of
    another context's inner file, only arrows in the allowed map, no cycle,
    the map equals the arrows in `docs/diagrams/contexts/overview.md`, every
-   context has a diagram file, and every ADR from 007 up has `## Built as decided, with these differences
+   context has a diagram file, and every ADR from 007 up has `## Diagrams` and `## Domain documents`.
+
+## Built as decided, with these differences
 
 - **No `forget`.** `Store::remove_subtree` already says it, and `cleanup`
   uses it.
@@ -117,6 +117,38 @@ flowchart LR
 Every context also uses `kernel`. A context's things have lifecycles (a
 pending folder, a trash move, a notification), drawn in its file.
 
+How a change reaches the store and the person, through the entries only (the
+same path as [Staying current](../diagrams/journeys/staying-current.md), one
+level up):
+
+```mermaid
+sequenceDiagram
+  participant W as watching
+  participant S as service
+  participant I as inventory
+  participant G as suggestions
+  participant A as alerts
+  W->>S: EventBatch
+  S->>I: apply_batch
+  S->>G: suggest over inventory candidates
+  S->>A: should_notify with the baseline from inventory
+  A-->>S: due or not
+  S->>I: record_notification
+```
+
+What the architecture test does to a `crate::` path in a context:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Written
+  Written --> Rejected: root import, unknown module, or another context's inner file
+  Written --> Checked: path into a context entry
+  Checked --> Rejected: arrow not in the allowed map, or a cycle
+  Checked --> Accepted
+  Rejected --> [*]: the test fails
+  Accepted --> [*]
+```
+
 ## Domain documents
 
 - [Glossary](../glossary.md)
@@ -133,8 +165,50 @@ pending folder, a trash move, a notification), drawn in its file.
 - Every caller's `use` line changes once. There is no compatibility path.
 - More files and a few more small functions on `inventory`'s entry.
 - Speed does not change: measured against 0.2.0 on 21 scenarios, typical and
-  stress, none moved by more than 3%. `benches/` names the library through
+  stress, none moved by more than 1%. `benches/` names the library through
   `attic_bench::api`, so a base ref from before the contexts still builds.
+
+## Speed
+
+Measured 2026-12-11 on an arm64 Mac with 10 cores, 15 runs each, `make bench BASE=8b21c10` (0.2.0, before the contexts). Median and p90 per scenario; `new` is this ADR built.
+
+**scan**
+
+| Scenario | 0.2.0 | new | change | p90 0.2.0 | p90 new |
+|---|---|---|---|---|---|
+| **Typical:** project, 3k files | 3.1 ms | 3.1 ms | x1.00 | 3.3 ms | 3.5 ms |
+| **Typical:** home-like tree, 146k files | 161 ms | 161 ms | x1.00 | 164 ms | 163 ms |
+| Stress: home-like tree, every file a row | 165 ms | 167 ms | x1.01 | 168 ms | 169 ms |
+| Stress: 400 folders, 8k files | 9.4 ms | 9.5 ms | x1.00 | 10.0 ms | 10.1 ms |
+| Stress: one folder, 100k files | 204 ms | 203 ms | x1.00 | 205 ms | 206 ms |
+
+**probe**
+
+| Scenario | 0.2.0 | new | change | p90 0.2.0 | p90 new |
+|---|---|---|---|---|---|
+| **Typical:** project, 2k files, 10 branches, clean | 39.8 ms | 40.1 ms | x1.01 | 40.5 ms | 41.5 ms |
+| **Typical:** same project, one untracked file | 10.0 ms | 10.1 ms | x1.01 | 10.6 ms | 10.9 ms |
+| **Typical:** ignored node_modules (10k files) inside a repo | 17.7 ms | 17.7 ms | x1.00 | 18.4 ms | 18.3 ms |
+| **Typical:** folder holding 5 clean projects | 224 ms | 223 ms | x1.00 | 227 ms | 228 ms |
+| **Typical:** plain folder, 500 files, no repo | 0.3 ms | 0.3 ms | x1.00 | 0.3 ms | 0.3 ms |
+| Stress: clean repo, 20k files | 57.5 ms | 57.5 ms | x1.00 | 58.0 ms | 59.1 ms |
+| Stress: dirty repo, 20k files | 49.1 ms | 49.0 ms | x1.00 | 50.5 ms | 49.4 ms |
+| Stress: clean repo, 300 branches, 1000 commits | 33.0 ms | 33.0 ms | x1.00 | 33.7 ms | 33.7 ms |
+| Stress: clean repo, 1000 branches, 300 commits | 51.9 ms | 52.1 ms | x1.00 | 53.6 ms | 52.5 ms |
+| Stress: folder holding 40 clean repos | 1.6 s | 1.6 s | x1.00 | 1.6 s | 1.6 s |
+| Stress: 100k files, no repo | 47.3 ms | 47.1 ms | x1.00 | 47.7 ms | 47.5 ms |
+| Stress: folder inside a repo, 20k untracked files | 17.6 ms | 17.8 ms | x1.01 | 18.3 ms | 18.5 ms |
+| Stress: clean tracked folder inside a repo | 8.6 ms | 8.6 ms | x1.01 | 9.0 ms | 9.1 ms |
+
+**store**
+
+| Scenario | 0.2.0 | new | change | p90 0.2.0 | p90 new |
+|---|---|---|---|---|---|
+| **Typical:** rewrite a project of 3k entries, 12 levels down, 20 times | 123 ms | 122 ms | x1.00 | 123 ms | 123 ms |
+| **Typical:** remove and replace a path the store does not hold, 20k times | 134 ms | 133 ms | x0.99 | 135 ms | 135 ms |
+| Stress: rewrite one folder of 100k files, 3 times | 613 ms | 614 ms | x1.00 | 617 ms | 619 ms |
+
+Nothing is slower by more than 1% at the median. The p90 columns differ by at most 1.1 ms, and the differences go both ways (probe on a clean 20k-file repo up, on 1000 branches down), which is noise, not a trend. The README Performance table gets no `next` column: no number moved.
 
 ## Alternatives considered
 

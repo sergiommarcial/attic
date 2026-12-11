@@ -116,6 +116,15 @@ fn inner_modules_in_group(group: &str) -> Vec<String> {
     found
 }
 
+/// The lines of `source` that are not comments.
+fn code_lines(source: &str) -> String {
+    source
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 struct Findings {
     violations: Vec<String>,
     /// Which contexts each context uses, from the code.
@@ -138,13 +147,23 @@ fn analyse(tree: &Tree) -> Findings {
             violations.push(format!("{file}: `{own}` is not a known context"));
             continue;
         }
-        if rest_of_path == "mod.rs" && source.contains("pub mod ") {
+        let code = code_lines(source);
+        if rest_of_path == "mod.rs"
+            && ["pub mod ", "pub(crate) mod ", "pub(super) mod "]
+                .iter()
+                .any(|exposure| code.contains(exposure))
+        {
             violations.push(format!(
                 "{file}: the entry exposes an inner file with `pub mod`; use `mod` and `pub use`"
             ));
         }
-        if source.contains("#[path") {
+        if code.contains("#[path") {
             violations.push(format!("{file}: `#[path]` hides what it imports"));
+        }
+        if code.contains("super::super::") {
+            violations.push(format!(
+                "{file}: `super::super::` can reach another context without a `crate::` path"
+            ));
         }
         let mut offset = 0;
         while let Some(i) = source[offset..].find("crate::") {
@@ -404,6 +423,36 @@ fn the_checker_accepts_entries_and_own_paths() {
     ];
     let found = analyse(&tree);
     assert!(found.violations.is_empty(), "{:?}", found.violations);
+}
+
+#[test]
+fn a_comment_that_says_pub_mod_is_not_an_exposure() {
+    let tree: Tree = vec![(
+        "inventory/mod.rs".into(),
+        "//! Never write `pub mod store` here.\nmod store;\npub use store::Store;".into(),
+    )];
+    let found = analyse(&tree);
+    assert!(found.violations.is_empty(), "{:?}", found.violations);
+}
+
+#[test]
+fn a_crate_visible_mod_in_an_entry_is_an_exposure() {
+    let tree: Tree = vec![(
+        "inventory/mod.rs".into(),
+        "pub(crate) mod store;\npub(super) mod scan;".into(),
+    )];
+    let text = analyse(&tree).violations.join("\n");
+    assert!(text.contains("inventory/mod.rs"), "{text}");
+}
+
+#[test]
+fn a_super_super_reach_into_another_context_is_flagged() {
+    let tree: Tree = vec![(
+        "service/runner.rs".into(),
+        "use super::super::inventory::store::Store;".into(),
+    )];
+    let text = analyse(&tree).violations.join("\n");
+    assert!(text.contains("super::super"), "{text}");
 }
 
 #[test]

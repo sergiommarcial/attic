@@ -77,7 +77,9 @@ impl Store {
         Ok(number(self.meta(APPLIED_BATCHES)?).unwrap_or(0))
     }
 
-    /// When the last full scan finished (unix seconds), if one has.
+    /// When the last full scan finished (unix seconds), if one has. A stored
+    /// value that is not a number counts as no finished scan, so the next
+    /// start scans again and writes a good one.
     ///
     /// # Errors
     ///
@@ -177,5 +179,19 @@ impl Store {
             self.meta(SCAN_DONE_AT)?,
             self.meta(SCAN_PROGRESS)?,
         ]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scan_time_that_is_not_a_number_counts_as_no_finished_scan() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.set_meta(SCAN_DONE_AT, "yesterday").unwrap();
+        assert_eq!(store.scan_done_at().unwrap(), None);
+        store.finish_scan(7).unwrap();
+        assert_eq!(store.scan_done_at().unwrap(), Some(7));
     }
 }

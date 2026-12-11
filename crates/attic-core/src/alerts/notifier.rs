@@ -10,7 +10,7 @@ pub trait Notifier {
     ///
     /// # Errors
     ///
-    /// [`AtticError::Command`] when it could not be shown.
+    /// [`crate::kernel::AtticError::Command`] when it could not be shown.
     fn send(&self, title: &str, body: &str) -> Result<()>;
 }
 
