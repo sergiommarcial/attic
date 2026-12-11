@@ -41,6 +41,15 @@ unpushed work asks twice, and any key but `y` cancels.
 
 ![Cleaning a git repository with unpushed work asks for two confirmations, then is cancelled](docs/media/3-warns-before-losing-work.gif)
 
+**Delete for good, when you ask for it.** `D` is off until you set
+`allow_permanent_delete = true`. It asks you to type the item's name, and
+there is no Trash and no "Put Back".
+
+![Deleting a node_modules folder for good by typing its name, and the total dropping from 47 GB to 44 GB](docs/media/5-deletes-for-good.gif)
+
+> [!CAUTION]
+> Deleting for good cannot be undone. See [Deleting for good](#deleting-for-good).
+
 **It tells you when there is something to clean.** The background service
 sends at most one notification a day. Run `attic` to review.
 

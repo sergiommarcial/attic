@@ -113,6 +113,14 @@ UI_TEXT = {
     "git warning": "Holds a git repository with uncommitted, stashed or unpushed work.",
     "footer note": "Moving to the Trash frees space once the Trash is emptied.",
     "key hints": "↑↓ move · Tab switch list · Enter open · Backspace back · s sort · c clean · u unreadable · q quit",
+    "footer note permanent": "D deletes for good, with no Trash.",
+    "delete title": "Delete for good?",
+    "delete warning": "It does not go to the Trash and cannot be undone.",
+    "delete type prefix": "Type ",
+    "delete type suffix": " to confirm: ",
+    "delete prompt": "Enter: delete · Esc: cancel",
+    "deleted message start": "Deleted for good: ",
+    "deleted message end": "files). It cannot be undone.",
     "notification title": "attic",
     "notification body": "could be freed. Run attic to review.",
 }
@@ -179,7 +187,7 @@ def app(st):
         bot_sel = st["sel"] if st["focus"] == "S" else None
         out.append(draw_list(L, 0, 2, COLS - 1, 9, UI_TEXT["largest list title"], top_sel))
         out.append(draw_list(S, 0, 10, COLS - 1, 19, f"{UI_TEXT['suggestions list title']}{st['total']}", bot_sel))
-    out.append(text(0, 20, NOTE))
+    out.append(text(0, 20, st.get("note", NOTE)))
     out.append(text(0, 21, KEYS))
     out.append(keypill(st.get("key")))
     d = st.get("dialog")
@@ -292,6 +300,19 @@ def confirm(path, size, warnings=(), second=False):
     return lines
 
 
+def confirm_delete(path, size, files, name, typed):
+    return [
+        (UI_TEXT["delete title"], True, FG),
+        ("", False, FG),
+        (path, False, FG),
+        (f"{size} in {files} files", False, FG),
+        ("", False, FG),
+        (UI_TEXT["delete warning"], True, FG),
+        (f"{UI_TEXT['delete type prefix']}{name}{UI_TEXT['delete type suffix']}{typed}_", False, FG),
+        (UI_TEXT["delete prompt"], False, FG),
+    ]
+
+
 def message(text_):
     return [(l, False, FG) for l in wrap(text_, 78)] + [("", False, FG), (UI_TEXT["message footer"], False, DIM)]
 
@@ -398,11 +419,38 @@ def scene_notify():
     return f
 
 
+def scene_delete():
+    note = f"{NOTE} {UI_TEXT['footer note permanent']}"
+    cap = "With allow_permanent_delete on, the footer says D is available. c still uses the Trash."
+    s0 = st(focus="S", sel=4, note=note)
+    f = [(2.0, app(s0), cap)]
+    f.append((0.5, app(dict(s0, key="D")), "D asks first, and says it cannot be undone."))
+    path, name = "~/code/webapp/node_modules", "node_modules"
+    cap2 = "Nothing happens until the name is typed exactly. Enter alone does nothing."
+    f.append((2.4, app(dict(s0, dialog=confirm_delete(path, "3.4 GB", "41208", name, ""))), cap2))
+    for n in (4, 8, len(name)):
+        f.append((0.45, app(dict(s0, dialog=confirm_delete(path, "3.4 GB", "41208", name, name[:n]))), "Type the name of the item."))
+    f.append((1.4, app(dict(s0, dialog=confirm_delete(path, "3.4 GB", "41208", name, name), key="Enter")), "Enter deletes it. There is no Trash and no Put Back."))
+    msg = f"{UI_TEXT['deleted message start']}{path} (3.4 GB, 41208 {UI_TEXT['deleted message end']}"
+    f.append((2.8, app(dict(s0, dialog=message(msg))), "Every delete is first written to ~/Library/Logs/attic/deletions.log."))
+    after = dict(
+        sugg=SUGG[:4],
+        total="44 GB",
+        largest=[dict(r, size="30 GB") if r["path"] == "~/code" else r for r in LARGEST],
+        sel=3,
+        key=None,
+        note=note,
+    )
+    f.append((3.2, app(st(focus="S", **after)), "Gone from the list, and the space is free at once."))
+    return f
+
+
 SCENES = {
     "1-find-what-takes-space": scene_find,
     "2-clean-up-safely": scene_clean,
     "3-warns-before-losing-work": scene_safe,
     "4-notices-in-the-background": scene_notify,
+    "5-deletes-for-good": scene_delete,
 }
 
 
