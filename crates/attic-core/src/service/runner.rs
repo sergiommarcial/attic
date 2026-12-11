@@ -6,7 +6,10 @@ use std::time::Duration;
 
 use crate::alerts::{Notifier, lowered_baseline, message, should_notify};
 use crate::inventory::{self, Store, apply_batch, full_scan};
-use crate::kernel::{Config, Paths, Result, load_config, reload_config, roots};
+use crate::kernel::{
+    Config, Level, Paths, Result, human, load_config, record, record_public, reload_config, roots,
+    set_log_level,
+};
 use crate::suggestions::{LIST_LEN, NoProbe, suggest};
 use crate::watching::{EventSource, Pending};
 
@@ -81,7 +84,14 @@ impl<'a> Service<'a> {
     /// [`crate::kernel::AtticError::Db`] when the store fails.
     pub fn ensure_scanned(&mut self) -> Result<()> {
         if self.store.scan_done_at()?.is_none() {
+            let started = (self.clock)();
             full_scan(&mut self.store, &self.roots, &self.cfg, &mut |_| {})?;
+            let line = format!(
+                "attic: full scan finished, {} entries in {} s",
+                self.store.count()?,
+                ((self.clock)() - started).max(0)
+            );
+            record_public(Level::Notice, &line);
         }
         self.reconcile()
     }
@@ -107,6 +117,14 @@ impl<'a> Service<'a> {
             .map_or(timeout, |w| w.min(timeout));
         let mut touches_config = false;
         if let Some(batch) = self.events.next_batch(wait)? {
+            record_public(
+                Level::Debug,
+                &format!(
+                    "attic: {} changes in a batch, last event id {}",
+                    batch.changes.len(),
+                    batch.last_id
+                ),
+            );
             let config_dir = self.paths.config.parent();
             touches_config = batch
                 .changes
@@ -127,6 +145,10 @@ impl<'a> Service<'a> {
             self.pending.take_due(now)
         };
         if let Some(batch) = due {
+            record_public(
+                Level::Debug,
+                &format!("attic: {} folders due", batch.changes.len()),
+            );
             apply_batch(&mut self.store, &self.roots, &batch, &self.cfg)?;
             self.changed = true;
         }
@@ -163,12 +185,25 @@ impl<'a> Service<'a> {
             Ok(cfg) => {
                 let roots = roots(&cfg, &self.paths.home);
                 let changed = roots != self.roots;
+                set_log_level(cfg.log_level);
+                record_public(
+                    Level::Info,
+                    &format!(
+                        "attic: config reloaded, {} roots, log level {:?}",
+                        roots.len(),
+                        cfg.log_level
+                    ),
+                );
                 self.cfg = cfg;
                 self.roots = roots;
                 changed
             }
             Err(e) => {
-                eprintln!("attic: {e}; keeping the previous config");
+                record(
+                    Level::Warning,
+                    &format!("attic: {e}; keeping the previous config"),
+                    "attic: the config could not be read; keeping the previous one",
+                );
                 false
             }
         }
@@ -185,6 +220,10 @@ impl<'a> Service<'a> {
             LIST_LEN,
         )
         .total;
+        record_public(
+            Level::Debug,
+            &format!("attic: about {} could be freed", human(total)),
+        );
         let mut last = self.store.last_notification()?;
         if let Some(lowered) = lowered_baseline(total, last) {
             self.store.lower_notified_total(lowered)?;
@@ -192,10 +231,27 @@ impl<'a> Service<'a> {
         }
         if should_notify(total, last, now, &self.cfg) {
             if let Err(e) = self.notifier.send("attic", &message(total)) {
-                eprintln!("attic: {e}");
+                record(
+                    Level::Warning,
+                    &format!("attic: {e}"),
+                    "attic: a notification could not be shown",
+                );
                 return Ok(());
             }
             self.store.record_notification(total, now)?;
+            record_public(
+                Level::Info,
+                &format!("attic: notification sent, {}", message(total)),
+            );
+        } else {
+            record_public(
+                Level::Debug,
+                &format!(
+                    "attic: no notification: threshold {}, at most {} a day",
+                    human(self.cfg.notify_threshold),
+                    self.cfg.notify_max_per_day
+                ),
+            );
         }
         Ok(())
     }

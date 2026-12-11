@@ -20,5 +20,10 @@ Add a line when you add a concept.
 | pick | A candidate chosen for the list, after deferring to children and skipping nested ones. | suggestions |
 | nested item | An item inside a pick; shown under it, not counted twice. | suggestions |
 | protected path | A root, the home folder or a standard home folder: never suggested, never cleaned. | suggestions |
+| public line | The version of a log message that goes to the system log: counts and timings, never a folder name or an error that may quote one. The full line goes to stderr. | kernel |
+| log level | How much the service logs: `error`, `warning`, `notice` (default), `info` or `debug`, set by `log_level` in the config. A level keeps its own messages and every one before it. | kernel |
 | trash | Moving a path to the macOS Trash through Finder, after a confirmation. | cleanup |
+| system path | A macOS system folder, `/Applications` or `~/Applications` or what is inside one (and `/Users` and `/Volumes` themselves): never deleted for good, though `c` may still move an app to the Trash. | cleanup |
+| permanent delete | Deleting a path for good with `D`, after the name is typed, when `allow_permanent_delete` is on. No Trash. | cleanup |
+| deletions ledger | `~/Library/Logs/attic/deletions.log`: one line per permanent delete, written before the delete. | cleanup |
 | baseline | The total at the last notification; the next one fires when the total grows by the threshold over it. | alerts |

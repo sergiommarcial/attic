@@ -9,7 +9,7 @@ use attic_core::inventory::full_scan;
 use attic_core::inventory::{Change, EventBatch};
 use attic_core::inventory::{Entry, Store};
 use attic_core::kernel::{Config, Paths};
-use attic_core::kernel::{load_config, roots};
+use attic_core::kernel::{Level, load_config, roots};
 use attic_core::service::{Flow, Service};
 use attic_core::watching::{MAX_WAIT, QUIET, ScriptedEvents};
 
@@ -135,6 +135,37 @@ fn config_reload_keeps_last_good_on_error() {
     config(&paths, "min_file_size = \"lots\"");
     service.step(Duration::ZERO).unwrap();
     assert_eq!(service.config().min_file_size, 2_000_000_000);
+}
+
+#[test]
+fn a_new_log_level_takes_effect_on_reload_without_a_restart() {
+    let (_d, paths) = home();
+    let notifier = RecordingNotifier::default();
+    let clock = || T0;
+    let config_dir = paths.config.parent().unwrap().to_path_buf();
+    fs::create_dir_all(&config_dir).unwrap();
+    let events = ScriptedEvents::new(vec![change(&config_dir, 1), change(&config_dir, 2)]);
+    let mut service = Service::new(
+        Store::open(&paths.db).unwrap(),
+        paths.clone(),
+        Box::new(events),
+        &notifier,
+        &clock,
+    )
+    .unwrap();
+    assert_eq!(service.config().log_level, Level::Notice);
+
+    config(&paths, r#"log_level = "debug""#);
+    assert_eq!(service.step(Duration::ZERO).unwrap(), Flow::Continue);
+    assert_eq!(service.config().log_level, Level::Debug);
+
+    config(&paths, r#"log_level = "loud""#);
+    assert_eq!(service.step(Duration::ZERO).unwrap(), Flow::Continue);
+    assert_eq!(
+        service.config().log_level,
+        Level::Debug,
+        "a bad file keeps the last good one"
+    );
 }
 
 #[test]

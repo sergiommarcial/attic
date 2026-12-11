@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::error::{AtticError, Result};
+use super::log::{Level, record};
 use super::paths::Paths;
 use super::units::parse_size;
 
@@ -22,6 +23,12 @@ pub struct Config {
     pub notify_threshold: u64,
     /// At most this many notifications a day; 0 turns them off.
     pub notify_max_per_day: u32,
+    /// The most detailed log messages kept (`error`, `warning`, `notice`,
+    /// `info` or `debug`). Notice keeps what the service always said.
+    pub log_level: Level,
+    /// Whether `D` may delete for good. Off, `D` only explains how to turn
+    /// it on, and `c` still moves to the Trash.
+    pub allow_permanent_delete: bool,
 }
 
 impl Default for Config {
@@ -32,6 +39,8 @@ impl Default for Config {
             min_file_size: 500_000_000,
             notify_threshold: 5_000_000_000,
             notify_max_per_day: 1,
+            log_level: Level::Notice,
+            allow_permanent_delete: false,
         }
     }
 }
@@ -44,6 +53,8 @@ struct Raw {
     min_file_size: Option<Size>,
     notify_threshold: Option<Size>,
     notify_max_per_day: Option<u32>,
+    log_level: Option<String>,
+    allow_permanent_delete: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +104,15 @@ impl Config {
             notify_max_per_day: raw
                 .notify_max_per_day
                 .unwrap_or(defaults.notify_max_per_day),
+            log_level: match raw.log_level {
+                None => defaults.log_level,
+                Some(text) => text
+                    .parse()
+                    .map_err(|e| bad(format!("log_level: \"{text}\": {e}")))?,
+            },
+            allow_permanent_delete: raw
+                .allow_permanent_delete
+                .unwrap_or(defaults.allow_permanent_delete),
         })
     }
 
@@ -123,7 +143,11 @@ fn expand(path: &str, home: &Path) -> PathBuf {
 /// reason on stderr), with attic's own folder excluded.
 pub fn load_config(paths: &Paths) -> Config {
     let cfg = Config::load(&paths.config, &paths.home).unwrap_or_else(|e| {
-        eprintln!("attic: {e}; using the defaults");
+        record(
+            Level::Warning,
+            &format!("attic: {e}; using the defaults"),
+            "attic: the config could not be read; using the defaults",
+        );
         Config::default()
     });
     with_own_files_excluded(cfg, paths)
@@ -185,8 +209,48 @@ mod tests {
         assert_eq!(c.min_file_size, 500_000_000);
         assert_eq!(c.notify_threshold, 5_000_000_000);
         assert_eq!(c.notify_max_per_day, 1);
+        assert_eq!(c.log_level, Level::Notice);
+        assert!(!c.allow_permanent_delete);
         assert!(c.roots.is_empty());
         assert!(c.excludes.is_empty());
+    }
+
+    #[test]
+    fn permanent_delete_must_be_a_real_boolean() {
+        assert!(
+            parse("allow_permanent_delete = true")
+                .unwrap()
+                .allow_permanent_delete
+        );
+        assert!(
+            !parse("allow_permanent_delete = false")
+                .unwrap()
+                .allow_permanent_delete
+        );
+        assert!(parse(r#"allow_permanent_delete = "yes""#).is_err());
+    }
+
+    #[test]
+    fn log_level_is_read_whatever_its_case() {
+        assert_eq!(
+            parse(r#"log_level = "debug""#).unwrap().log_level,
+            Level::Debug
+        );
+        assert_eq!(
+            parse(r#"log_level = "Info""#).unwrap().log_level,
+            Level::Info
+        );
+        assert_eq!(parse("").unwrap().log_level, Level::Notice);
+    }
+
+    #[test]
+    fn an_unknown_log_level_names_the_key_and_the_choices() {
+        let err = parse(r#"log_level = "loud""#).unwrap_err().to_string();
+        assert!(err.contains("log_level"), "{err}");
+        assert!(
+            err.contains("error, warning, notice, info or debug"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -198,6 +262,8 @@ mod tests {
             min_file_size = "1GB"
             notify_threshold = "10 GB"
             notify_max_per_day = 2
+            log_level = "info"
+            allow_permanent_delete = true
             "#,
         )
         .unwrap();
@@ -212,6 +278,8 @@ mod tests {
         assert_eq!(c.min_file_size, 1_000_000_000);
         assert_eq!(c.notify_threshold, 10_000_000_000);
         assert_eq!(c.notify_max_per_day, 2);
+        assert_eq!(c.log_level, Level::Info);
+        assert!(c.allow_permanent_delete);
     }
 
     #[test]

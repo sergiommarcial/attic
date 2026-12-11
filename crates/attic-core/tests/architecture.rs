@@ -20,7 +20,7 @@ const CONTEXTS: [&str; 7] = [
 /// Who may use whose public entry. Every context may use `kernel`.
 const ALLOWED: [(&str, &[&str]); 7] = [
     ("alerts", &["kernel"]),
-    ("cleanup", &["inventory", "kernel"]),
+    ("cleanup", &["inventory", "kernel", "suggestions"]),
     ("inventory", &["kernel"]),
     ("kernel", &[]),
     (

@@ -44,6 +44,14 @@ pub enum AtticError {
         /// Why.
         message: String,
     },
+    /// Deleting `path` for good was refused before anything was touched.
+    #[error("attic will not delete {path} for good: {reason}")]
+    Refused {
+        /// The path that stayed put.
+        path: PathBuf,
+        /// Why.
+        reason: String,
+    },
     /// An external command (`launchctl`, `osascript`, ...) failed.
     #[error("{program}: {message}")]
     Command {
@@ -64,5 +72,22 @@ impl AtticError {
             path: path.into(),
             source,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_names_the_path_and_the_reason() {
+        let e = AtticError::Refused {
+            path: PathBuf::from("/h/x"),
+            reason: "it is a symlink".into(),
+        };
+        assert_eq!(
+            e.to_string(),
+            "attic will not delete /h/x for good: it is a symlink"
+        );
     }
 }

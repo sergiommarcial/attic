@@ -16,6 +16,9 @@ use super::app::{App, Focus, Row, Sort, View};
 
 const BAR_CELLS: usize = 20;
 const KEYS: &str = "↑↓ move · Tab switch list · Enter open · Backspace back · s sort · c clean · u unreadable · q quit";
+const FOOTER_NOTE: &str = "Moving to the Trash frees space once the Trash is emptied.";
+/// Added to the note when the config allows deleting for good.
+const NOTE_PERMANENT: &str = " D deletes for good, with no Trash.";
 
 /// Draws the whole screen.
 pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
@@ -46,7 +49,11 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
     }
     frame.render_widget(
         Paragraph::new(vec![
-            Line::from("Moving to the Trash frees space once the Trash is emptied."),
+            Line::from(if app.permanent_delete {
+                format!("{FOOTER_NOTE}{NOTE_PERMANENT}")
+            } else {
+                FOOTER_NOTE.to_string()
+            }),
             Line::from(KEYS),
         ]),
         footer,
@@ -74,6 +81,32 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
             } else {
                 "y: move it to the Trash · any other key: cancel"
             }));
+            dialog(frame, lines);
+        }
+        View::ConfirmDelete {
+            target,
+            size,
+            files,
+            warnings,
+            name,
+            typed,
+        } => {
+            let mut lines = vec![
+                Line::styled("Delete for good?", bold),
+                Line::from(""),
+                Line::from(display_path(target, home)),
+                Line::from(format!("{} in {files} files", human(*size))),
+            ];
+            for w in warnings {
+                lines.push(Line::styled(format!("! {}", warning_text(*w)), bold));
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::styled(
+                "It does not go to the Trash and cannot be undone.",
+                bold,
+            ));
+            lines.push(Line::from(format!("Type {name} to confirm: {typed}_")));
+            lines.push(Line::from("Enter: delete · Esc: cancel"));
             dialog(frame, lines);
         }
         View::Message(text) => {
@@ -304,6 +337,36 @@ mod tests {
         assert!(screen.contains("~/old"), "{screen}");
         assert!(screen.contains("Could free ~"), "{screen}");
         assert!(screen.contains("once the Trash is emptied"), "{screen}");
+    }
+
+    #[test]
+    fn the_footer_offers_d_only_when_the_config_allows_it() {
+        let mut f = fixture();
+        let off = render(&f.app(), &f.home);
+        assert!(!off.contains("D deletes for good"), "{off}");
+        f.ctx.cfg.allow_permanent_delete = true;
+        let on = render(&f.app(), &f.home);
+        assert!(on.contains("D deletes for good"), "{on}");
+    }
+
+    #[test]
+    fn the_delete_dialog_says_it_is_for_good_and_shows_what_to_type() {
+        let f = fixture();
+        let mut app = f.app();
+        app.view = crate::tui::app::View::ConfirmDelete {
+            target: f.home.join("old"),
+            size: 601_000,
+            files: 2,
+            warnings: Vec::new(),
+            name: "old".into(),
+            typed: "ol".into(),
+        };
+        let screen = render(&app, &f.home);
+        assert!(screen.contains("Delete for good?"), "{screen}");
+        assert!(screen.contains("~/old"), "{screen}");
+        assert!(screen.contains("in 2 files"), "{screen}");
+        assert!(screen.contains("cannot be undone"), "{screen}");
+        assert!(screen.contains("Type old to confirm: ol_"), "{screen}");
     }
 
     #[test]

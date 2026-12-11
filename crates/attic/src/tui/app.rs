@@ -3,7 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use attic_core::cleanup::{TrashOutcome, Trasher, move_to_trash};
+use attic_core::cleanup::{
+    DeleteOutcome, Refusal, Scope, TrashOutcome, Trasher, delete_permanently, move_to_trash,
+    refusal,
+};
 use attic_core::inventory::{DiskUsage, Entry, Kind, Store, volume_usage};
 use attic_core::kernel::{Config, Paths, Result, human};
 use attic_core::suggestions::{
@@ -12,6 +15,9 @@ use attic_core::suggestions::{
 use ratatui::crossterm::event::KeyCode;
 
 use super::ui::display_path;
+
+/// The file in the logs folder that records every delete for good.
+const DELETIONS_LOG: &str = "deletions.log";
 
 /// How many rows the "Largest folders" list shows.
 const LARGEST_LEN: usize = 10;
@@ -62,6 +68,21 @@ pub enum View {
         warnings: Vec<Warning>,
         /// The first `y` was pressed.
         second: bool,
+    },
+    /// Asking before deleting `target` for good: the person types its name.
+    ConfirmDelete {
+        /// What would be deleted.
+        target: PathBuf,
+        /// Its size.
+        size: u64,
+        /// The files in it (1 for a file).
+        files: u64,
+        /// Why it needs care (never an unsaved repository: that is refused).
+        warnings: Vec<Warning>,
+        /// The name to type, the last part of the path.
+        name: String,
+        /// What has been typed.
+        typed: String,
     },
     /// A result to read; any key goes back.
     Message(String),
@@ -144,6 +165,8 @@ pub struct App {
     pub other_files: Option<(u64, u64)>,
     /// Folders that could not be read.
     pub unreadable: Vec<PathBuf>,
+    /// The config allows `D` to delete for good.
+    pub permanent_delete: bool,
 }
 
 impl App {
@@ -171,6 +194,7 @@ impl App {
             browse: Vec::new(),
             other_files: None,
             unreadable: Vec::new(),
+            permanent_delete: ctx.cfg.allow_permanent_delete,
         };
         app.reload(store, ctx, &NoProbe)?;
         Ok(app)
@@ -307,6 +331,42 @@ impl App {
                     self.clean(&target, ctx, deps)?;
                 }
             }
+            View::ConfirmDelete {
+                target,
+                size,
+                files,
+                warnings,
+                name,
+                mut typed,
+            } => match key {
+                KeyCode::Esc => self.go_back(),
+                KeyCode::Enter if typed == name => {
+                    self.delete(&target, &warnings, ctx, deps)?;
+                }
+                KeyCode::Char(c) => {
+                    typed.push(c);
+                    self.view = View::ConfirmDelete {
+                        target,
+                        size,
+                        files,
+                        warnings,
+                        name,
+                        typed,
+                    };
+                }
+                KeyCode::Backspace => {
+                    typed.pop();
+                    self.view = View::ConfirmDelete {
+                        target,
+                        size,
+                        files,
+                        warnings,
+                        name,
+                        typed,
+                    };
+                }
+                _ => {}
+            },
             View::Message(_) => self.go_back(),
             View::Overview | View::Browse(_) => return self.on_list_key(key, ctx, deps),
         }
@@ -369,6 +429,7 @@ impl App {
                     self.reload_browse(deps.store, ctx)?;
                 }
             }
+            KeyCode::Char('D') => self.start_delete(ctx, deps)?,
             KeyCode::Char('c') => {
                 if let Some(row) = self.rows().get(self.selected).cloned() {
                     if is_protected(&row.path, &ctx.paths.home, &ctx.roots) {
@@ -415,6 +476,92 @@ impl App {
             }
             Err(e) => format!("Could not move {shown} to the Trash: {e}"),
         };
+        self.view = View::Message(message);
+        self.reload(deps.store, ctx, deps.probe)
+    }
+
+    /// `D`: explains when the config has permanent delete off, refuses what
+    /// [`refusal`] refuses, and otherwise asks for the name to be typed.
+    fn start_delete(&mut self, ctx: &Context, deps: &mut Deps) -> Result<()> {
+        let Some(row) = self.rows().get(self.selected).cloned() else {
+            return Ok(());
+        };
+        let shown = display_path(&row.path, &ctx.paths.home);
+        if !ctx.cfg.allow_permanent_delete {
+            self.back.push(self.view.clone());
+            self.view = View::Message(format!(
+                "Deleting for good is off. To turn it on, add allow_permanent_delete = true to {} and restart attic. c still moves {shown} to the Trash.",
+                display_path(&ctx.paths.config, &ctx.paths.home)
+            ));
+            return Ok(());
+        }
+        let mut item = Suggestion {
+            path: row.path.clone(),
+            kind: row.kind,
+            size: row.size,
+            idle_days: row.idle_days,
+            rebuildable: row.rebuildable,
+            warnings: Vec::new(),
+            nested: Vec::new(),
+        };
+        assess(&mut item, &ctx.paths.home, ctx.now, deps.probe);
+        let scope = Scope {
+            home: &ctx.paths.home,
+            roots: &ctx.roots,
+        };
+        self.back.push(self.view.clone());
+        if let Some(reason) = refusal(deps.store, &row.path, &scope, &item.warnings)? {
+            let hint = match reason {
+                Refusal::Protected => " Open it with Enter and clean what's inside.",
+                Refusal::UnsavedWork => " Commit or push it first, or move it to the Trash with c.",
+                Refusal::SystemPath => " c moves it to the Trash, where macOS allows it.",
+                _ => "",
+            };
+            self.view = View::Message(format!(
+                "{shown}: attic won't delete it for good, {reason}.{hint}"
+            ));
+            return Ok(());
+        }
+        let files = deps.store.get(&row.path)?.map_or(1, |e| e.files);
+        self.view = View::ConfirmDelete {
+            name: row
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            target: row.path,
+            size: row.size,
+            files,
+            warnings: item.warnings,
+            typed: String::new(),
+        };
+        Ok(())
+    }
+
+    fn delete(
+        &mut self,
+        target: &Path,
+        warnings: &[Warning],
+        ctx: &Context,
+        deps: &mut Deps,
+    ) -> Result<()> {
+        let shown = display_path(target, &ctx.paths.home);
+        let scope = Scope {
+            home: &ctx.paths.home,
+            roots: &ctx.roots,
+        };
+        let ledger = ctx.paths.logs.join(DELETIONS_LOG);
+        let message =
+            match delete_permanently(deps.store, target, &scope, warnings, &ledger, ctx.now) {
+                Ok(DeleteOutcome::Deleted { bytes, files }) => format!(
+                    "Deleted for good: {shown} ({}, {files} files). It cannot be undone.",
+                    human(bytes)
+                ),
+                Ok(DeleteOutcome::AlreadyGone { .. }) => {
+                    format!("{shown} was already gone; removed from the list.")
+                }
+                Err(e) => format!("Could not delete {shown}: {e}"),
+            };
         self.view = View::Message(message);
         self.reload(deps.store, ctx, deps.probe)
     }
@@ -788,5 +935,98 @@ pub(crate) mod tests {
         let mut f = fixture();
         let mut app = f.app();
         assert_eq!(f.key(&mut app, KeyCode::Char('q')), Flow::Quit);
+    }
+
+    fn type_text(f: &mut Fixture, app: &mut App, text: &str) {
+        for c in text.chars() {
+            f.key(app, KeyCode::Char(c));
+        }
+    }
+
+    #[test]
+    fn d_explains_how_to_turn_permanent_delete_on_and_deletes_nothing() {
+        let mut f = fixture();
+        let mut app = f.app();
+        assert!(app.select(&f.home.join("old")));
+        f.key(&mut app, KeyCode::Char('D'));
+        let View::Message(text) = &app.view else {
+            panic!("{:?}", app.view)
+        };
+        assert!(text.contains("allow_permanent_delete = true"), "{text}");
+        assert!(f.home.join("old/a.bin").exists());
+    }
+
+    #[test]
+    fn d_asks_for_the_name_and_deletes_only_when_it_is_typed() {
+        let mut f = fixture();
+        f.ctx.cfg.allow_permanent_delete = true;
+        let mut app = f.app();
+        assert!(app.select(&f.home.join("old")));
+        f.key(&mut app, KeyCode::Char('D'));
+        assert!(matches!(&app.view, View::ConfirmDelete { name, .. } if name == "old"));
+
+        f.key(&mut app, KeyCode::Enter);
+        assert!(
+            matches!(&app.view, View::ConfirmDelete { .. }),
+            "Enter alone does nothing"
+        );
+        type_text(&mut f, &mut app, "ol");
+        f.key(&mut app, KeyCode::Enter);
+        assert!(
+            matches!(&app.view, View::ConfirmDelete { .. }),
+            "a wrong name does nothing"
+        );
+        assert!(f.home.join("old/a.bin").exists());
+
+        type_text(&mut f, &mut app, "d");
+        f.key(&mut app, KeyCode::Enter);
+        let View::Message(text) = &app.view else {
+            panic!("{:?}", app.view)
+        };
+        assert!(text.starts_with("Deleted for good:"), "{text}");
+        assert!(!f.home.join("old").exists());
+        assert!(f.store.get(&f.home.join("old")).unwrap().is_none());
+        let ledger = fs::read_to_string(f.ctx.paths.logs.join("deletions.log")).unwrap();
+        assert!(ledger.contains("\tdelete\t"), "{ledger}");
+    }
+
+    #[test]
+    fn typing_in_the_confirmation_never_quits_or_moves() {
+        let mut f = fixture();
+        f.ctx.cfg.allow_permanent_delete = true;
+        let mut app = f.app();
+        assert!(app.select(&f.home.join("old")));
+        f.key(&mut app, KeyCode::Char('D'));
+        assert_eq!(f.key(&mut app, KeyCode::Char('q')), Flow::Continue);
+        f.key(&mut app, KeyCode::Backspace);
+        assert!(matches!(&app.view, View::ConfirmDelete { typed, .. } if typed.is_empty()));
+    }
+
+    #[test]
+    fn escape_cancels_the_delete_and_returns_to_the_list() {
+        let mut f = fixture();
+        f.ctx.cfg.allow_permanent_delete = true;
+        let mut app = f.app();
+        assert!(app.select(&f.home.join("old")));
+        f.key(&mut app, KeyCode::Char('D'));
+        f.key(&mut app, KeyCode::Esc);
+        assert_eq!(app.view, View::Overview);
+        assert!(f.home.join("old/a.bin").exists());
+    }
+
+    #[test]
+    fn d_refuses_a_repository_with_unsaved_work() {
+        let mut f = fixture();
+        f.ctx.cfg.allow_permanent_delete = true;
+        f.probe.unsaved.insert(f.home.join("old"));
+        let mut app = f.app();
+        assert!(app.select(&f.home.join("old")));
+        f.key(&mut app, KeyCode::Char('D'));
+        let View::Message(text) = &app.view else {
+            panic!("{:?}", app.view)
+        };
+        assert!(text.contains("unsaved git work"), "{text}");
+        assert!(text.contains("Trash with c"), "{text}");
+        assert!(f.home.join("old/a.bin").exists());
     }
 }

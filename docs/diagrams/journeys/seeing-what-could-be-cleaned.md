@@ -35,6 +35,13 @@ sequenceDiagram
   end
 ```
 
+With `allow_permanent_delete = true` the person can press `D` instead of `c`:
+the app asks `cleanup` whether the path may be deleted for good (the same
+`is_protected` check, plus the roots, the store, symlinks and unsaved git work)
+and then asks for the name to be typed. Enter with the exact name calls
+`delete_permanently`, which writes the ledger line, removes the path and
+drops the rows. See [cleanup](../contexts/cleanup.md) for its states.
+
 Where it can go wrong: the path is already gone (rows dropped, "already
 gone"), Finder refuses (nothing changes, the error is shown), or the store is
 busy after Finder moved it (still `Moved`, the service drops the rows).

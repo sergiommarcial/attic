@@ -6,7 +6,7 @@ mod tui;
 
 use std::process::ExitCode;
 
-use attic_core::kernel::Paths;
+use attic_core::kernel::{Level, Paths, record};
 use clap::{Parser, Subcommand};
 
 /// See where your disk space went and clean it up.
@@ -44,7 +44,11 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("attic: {e}");
+            record(
+                Level::Error,
+                &format!("attic: {e}"),
+                "attic: stopped with an error",
+            );
             ExitCode::FAILURE
         }
     }
