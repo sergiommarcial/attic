@@ -8,7 +8,10 @@ use std::time::Duration;
 
 use attic_core::alerts::OsascriptNotifier;
 use attic_core::inventory::{Store, full_scan};
-use attic_core::kernel::{AtticError, Paths, Result, age, human, load_config, now, roots};
+use attic_core::kernel::{
+    AtticError, Level, Paths, Result, age, enable_system_log, human, load_config, now,
+    record_public, roots, set_log_level,
+};
 use attic_core::service::Service;
 use attic_core::watching::{FsEventSource, current_event_id};
 
@@ -31,10 +34,13 @@ fn resume_id(store: &mut Store) -> Result<u64> {
 }
 
 pub fn daemon(paths: &Paths) -> Result<()> {
+    enable_system_log();
     // Background work: let everything else on the machine go first.
     unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 10) };
     let mut store = Store::open(&paths.db)?;
     let cfg = load_config(paths);
+    set_log_level(cfg.log_level);
+    record_public(Level::Notice, "attic: daemon started");
     let since = resume_id(&mut store)?;
     // Started before the first scan, so changes made during it are queued.
     let events = FsEventSource::start(&roots(&cfg, &paths.home), Some(since), LATENCY)?;
@@ -43,6 +49,7 @@ pub fn daemon(paths: &Paths) -> Result<()> {
     Service::new(store, paths.clone(), Box::new(events), &notifier, &clock)?.run()?;
     // run() returns when the roots changed: start over in this same process,
     // since launchd only restarts the agent after a failure.
+    record_public(Level::Notice, "attic: the roots changed; restarting");
     let exe = std::env::current_exe().map_err(|e| AtticError::io("current executable", e))?;
     let err = std::process::Command::new(&exe).arg("daemon").exec();
     Err(AtticError::io(exe, err))

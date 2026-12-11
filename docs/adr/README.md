@@ -9,3 +9,6 @@
 | [ADR-005](ADR-005-coalescing-rescans.md) | Rescans of a busy folder are coalesced: once it is quiet, or once a minute | Accepted |
 | [ADR-006](ADR-006-stat-on-worker-threads.md) | File metadata is read on the walker's worker threads, not in the consuming loop | Accepted |
 | [ADR-007](ADR-007-domain-contexts.md) | `attic-core` is split into domain contexts with one public entry each, enforced by a test | Accepted |
+| [ADR-008](ADR-008-unified-logging.md) | The service also writes to macOS unified logging through `syslog(3)`, without folder names | Accepted |
+| [ADR-009](ADR-009-log-levels-from-the-config.md) | `log_level` in the config picks how much the service logs, applied on reload | Accepted |
+| [ADR-010](ADR-010-permanent-delete.md) | `D` deletes for good behind a config switch, a typed name, refusals and a ledger | Accepted |

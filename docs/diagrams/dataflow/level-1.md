@@ -10,6 +10,7 @@ flowchart LR
   person(("Person"))
   finder(("Finder"))
   notif(("Notification Center"))
+  syslog(("unified logging"))
   pending[("pending map, memory")]
   db[("attic.db")]
   cfg[("config.toml")]
@@ -17,7 +18,8 @@ flowchart LR
   apply("inventory: apply_batch, full_scan, reconcile")
   suggest("suggestions: pick and assess")
   notify("alerts: policy and notifier")
-  trash("cleanup: move_to_trash")
+  trash("cleanup: move_to_trash, delete_permanently")
+  ledger[("deletions.log")]
   app("terminal app")
   fsevents --> watch
   watch --> pending
@@ -29,12 +31,17 @@ flowchart LR
   suggest -->|total| notify
   db <-->|baseline| notify
   notify --> notif
+  apply -->|slow rescan, lost history| syslog
+  notify -->|failed notification| syslog
   db --> app
   suggest --> app
   disk -->|mdls, git| suggest
   person --> app
   app --> trash
   trash --> finder
+  trash -->|deletes for good, when allowed| disk
+  trash -->|delete for good, line first| ledger
+  trash -->|file count and size| syslog
   trash -->|remove_subtree| db
 ```
 

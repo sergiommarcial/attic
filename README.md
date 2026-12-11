@@ -89,7 +89,8 @@ progress.
 
 In the app: `↑`/`↓` (or `j`/`k`) move, `Tab` switches between the two lists,
 `Enter` opens a folder, `Backspace` goes back, `s` sorts by size or by least
-recently used, `c` cleans the selected item, `u` lists the folders attic
+recently used, `c` moves the selected item to the Trash, `D` deletes it for
+good (off until you turn it on, see below), `u` lists the folders attic
 could not read, `q` quits.
 
 ## What it suggests
@@ -117,9 +118,30 @@ repository doesn't warn about them.
 Trash frees nothing until the Trash is emptied, and Time Machine's local
 snapshots can hold deleted data for a while, so the number is an estimate.
 
-attic only ever moves things to the Trash, through Finder, so Finder's "Put
-Back" works. The first time, macOS may ask whether attic can control Finder.
-The background service never deletes anything.
+By default attic only moves things to the Trash, through Finder, so Finder's
+"Put Back" works. The first time, macOS may ask whether attic can control
+Finder. The background service never deletes anything.
+
+### Deleting for good
+
+Moving to the Trash frees nothing until you empty it. If you want the space
+now, `D` deletes the selected item for good: no Trash, no "Put Back". It is
+off until you set `allow_permanent_delete = true` in the config and restart
+the app. Without it, `D` only tells you how to turn it on, and `c` is
+unchanged.
+
+With it on, `D` shows the path, its size and file count, and asks you to type
+the folder's or file's name before anything happens. It refuses, with the
+reason, a top-level folder, a system or applications path (`/System`, `/usr`,
+`/bin`, `/sbin`, `/private`, `/Library`, `/cores`, `/Applications`, `/opt`,
+`~/Applications` and everything inside them, and `/Users` and `/Volumes`
+themselves), anything outside the folders attic has scanned, anything attic
+doesn't list, a symlink, and a git repository with unsaved work. `c` still
+moves an app out of `/Applications` to the Trash. A symlink inside what you delete is removed, never
+followed. Each delete is first written to `~/Library/Logs/attic/deletions.log`
+with its time, path and size, and if that file can't be written nothing is
+deleted. The system log gets a line with the file count and size, without the
+path.
 
 ## Notifications
 
@@ -173,11 +195,14 @@ excludes = []               # folders never scanned or suggested, e.g. ["~/Music
 min_file_size = "500MB"     # the smallest file that is listed and suggested on its own
 notify_threshold = "5GB"    # how much could be freed before a notification
 notify_max_per_day = 1      # 0 turns notifications off
+log_level = "notice"        # error, warning, notice, info or debug: how much the service logs
+allow_permanent_delete = false  # true lets D delete for good, with no Trash
 ```
 
 Sizes take `kB`, `MB`, `GB` or `TB` (decimal, as Finder counts) or a plain
 number of bytes. The service picks up changes on its own: new roots are
-scanned, removed roots and newly excluded folders dropped.
+scanned, removed roots and newly excluded folders dropped, and a new
+`log_level` applies at once, with no restart.
 
 ## Scan speed
 
@@ -211,6 +236,17 @@ about a fifth, and a single huge folder doesn't get faster.
   0.2 seconds or more is logged with its path, and so is a full rescan after
   macOS lost file system events, so a folder that keeps the service busy
   shows up there.
+- `~/Library/Logs/attic/deletions.log`: one line for every delete for good,
+  written before it happens.
+- The system log: the service also writes its warnings and a few notices
+  (started, first scan done, restarting, config problems) to macOS unified
+  logging, without folder names. Read them in Console.app, or with
+  `log show --last 1h --predicate 'process == "attic"'`. The log file above
+  keeps the full lines. `log_level` (see Config) picks how much: `notice`
+  is the default, `info` adds each applied batch, each notification sent and
+  each config reload (add `--info` to `log show`), and `debug` adds why
+  nothing was done. `debug` lines go to the log file only: macOS does not
+  keep debug messages from `syslog`.
 
 ## Uninstall
 

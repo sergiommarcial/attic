@@ -14,6 +14,7 @@ flowchart LR
   watching --> inventory
   suggestions --> inventory
   cleanup --> inventory
+  cleanup --> suggestions
 ```
 
 Foundation, drawn apart so the map stays readable: every context uses

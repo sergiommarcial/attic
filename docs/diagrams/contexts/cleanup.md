@@ -1,20 +1,25 @@
 # cleanup
 
 Moving what the user chose to the Trash, through Finder so "Put Back" works,
+or deleting it for good ([ADR-010](../../adr/ADR-010-permanent-delete.md)),
 and dropping its rows from the store. The only code in attic that moves or
 removes a user file, and only the terminal app calls it, after a confirmation.
-It owns no data and tells `inventory` to forget a path through
-`Store::remove_subtree`.
+It owns no table. It tells `inventory` to forget a path through
+`Store::remove_subtree`, and it owns one file: the deletions ledger,
+`~/Library/Logs/attic/deletions.log`.
 
 ## Neighbours
 
 ```mermaid
 flowchart LR
   cleanup --> inventory
+  cleanup --> suggestions
   cleanup --> kernel
 ```
 
-The service never uses it: it never deletes anything.
+It uses `suggestions` for `is_protected` and the `Warning` type, so the rule
+for protected paths and unsaved work lives in one place. The service never
+uses it: it never deletes anything.
 
 ## States
 
@@ -37,3 +42,30 @@ stateDiagram-v2
 
 Once Finder has moved the path the result is `Moved`, even if the store is
 busy: the service drops the rows when FSEvents reports the move.
+
+One request to delete a path for good (`D`):
+
+```mermaid
+stateDiagram-v2
+  [*] --> Asked: user presses D
+  Asked --> Explained: allow_permanent_delete is off
+  Asked --> Refused: protected, a system or applications path, outside the roots, not listed, a symlink, or unsaved git work
+  Asked --> Naming: the name must be typed
+  Naming --> Naming: a character, or Backspace
+  Naming --> Cancelled: Esc
+  Naming --> Checked: Enter with the exact name
+  Checked --> Refused: the checks run again
+  Checked --> AlreadyGone: the path is no longer there, rows dropped
+  Checked --> Unlogged: the ledger line cannot be written, nothing deleted
+  Checked --> Deleted: ledger line written, then removed, rows dropped
+  Explained --> [*]
+  Refused --> [*]
+  Cancelled --> [*]
+  AlreadyGone --> [*]
+  Unlogged --> [*]
+  Deleted --> [*]
+```
+
+The ledger line is written before the delete, so a delete is never
+unrecorded. A failure partway through a big folder leaves what was not yet
+removed, and the service brings the rows in line.

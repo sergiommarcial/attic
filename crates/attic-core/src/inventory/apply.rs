@@ -10,7 +10,7 @@ use super::change::EventBatch;
 use super::entry::{Entry, Flags, Kind};
 use super::scan::{file_size, scan_subtree, skipped_by};
 use super::store::{Store, Tx};
-use crate::kernel::{Config, Result};
+use crate::kernel::{Config, Level, Result, record, record_public};
 
 /// Applies one batch: folders that vanished are removed, new folders and
 /// `subtree` changes are scanned in full, other folders are re-read one
@@ -31,8 +31,13 @@ pub fn apply_batch(
     batch: &EventBatch,
     cfg: &Config,
 ) -> Result<()> {
+    let started = Instant::now();
     let plans = if batch.history_lost {
-        eprintln!("{}", history_lost_line(roots));
+        record(
+            Level::Warning,
+            &history_lost_line(roots),
+            &history_lost_public_line(roots.len()),
+        );
         roots
             .iter()
             .map(|root| {
@@ -52,7 +57,23 @@ pub fn apply_batch(
         }
         tx.set_resume_point(batch.last_id)?;
         tx.count_applied_batch()
-    })
+    })?;
+    record_public(Level::Info, &applied_line(&plans, started.elapsed()));
+    Ok(())
+}
+
+/// What one applied batch did, for the log: how many folders were read in
+/// full, one level deep or removed, and how long it took.
+fn applied_line(plans: &[Plan], elapsed: Duration) -> String {
+    let count = |wanted: fn(&Plan) -> bool| plans.iter().filter(|p| wanted(p)).count();
+    format!(
+        "attic: applied {} folders ({} in full, {} one level, {} removed) in {} ms",
+        plans.len(),
+        count(|p| matches!(p, Plan::Replace(..))),
+        count(|p| matches!(p, Plan::Shallow(_))),
+        count(|p| matches!(p, Plan::Remove(_))),
+        elapsed.as_millis()
+    )
 }
 
 fn plan(store: &Store, roots: &[PathBuf], batch: &EventBatch, cfg: &Config) -> Result<Vec<Plan>> {
@@ -113,9 +134,26 @@ fn history_lost_line(roots: &[PathBuf]) -> String {
     )
 }
 
+/// The system log's version of [`history_lost_line`]: no folder names.
+fn history_lost_public_line(roots: usize) -> String {
+    format!("attic: file system events were lost; rescanning {roots} roots in full")
+}
+
+/// The system log's version of [`slow_rescan_line`]: no folder name.
+fn slow_rescan_public_line(what: &str, elapsed: Duration) -> String {
+    format!(
+        "attic: slow rescan ({what}) took {:.1}s",
+        elapsed.as_secs_f64()
+    )
+}
+
 fn log_if_slow(path: &Path, what: &str, elapsed: Duration) {
     if let Some(line) = slow_rescan_line(path, what, elapsed) {
-        eprintln!("{line}");
+        record(
+            Level::Warning,
+            &line,
+            &slow_rescan_public_line(what, elapsed),
+        );
     }
 }
 
@@ -354,12 +392,53 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
-    use super::{history_lost_line, slow_rescan_line};
+    use super::{
+        Plan, applied_line, history_lost_line, history_lost_public_line, slow_rescan_line,
+        slow_rescan_public_line,
+    };
 
     #[test]
     fn a_quick_rescan_is_not_logged() {
         let quick = Duration::from_millis(199);
         assert_eq!(slow_rescan_line(Path::new("/a"), "folder", quick), None);
+    }
+
+    #[test]
+    fn an_applied_batch_is_counted_by_kind_without_naming_a_folder() {
+        let plans = [
+            Plan::Remove(PathBuf::from("/a/gone")),
+            Plan::Replace(PathBuf::from("/a/new"), Vec::new()),
+            Plan::Replace(PathBuf::from("/a/other"), Vec::new()),
+        ];
+        let line = applied_line(&plans, Duration::from_millis(42));
+        assert_eq!(
+            line,
+            "attic: applied 3 folders (2 in full, 0 one level, 1 removed) in 42 ms"
+        );
+        assert!(!line.contains("/a"), "{line}");
+    }
+
+    #[test]
+    fn an_empty_batch_is_counted_as_nothing() {
+        assert_eq!(
+            applied_line(&[], Duration::from_millis(0)),
+            "attic: applied 0 folders (0 in full, 0 one level, 0 removed) in 0 ms"
+        );
+    }
+
+    #[test]
+    fn the_system_log_line_for_a_slow_rescan_has_no_folder() {
+        let line = slow_rescan_public_line("subtree, 1234 entries", Duration::from_millis(1840));
+        assert_eq!(line, "attic: slow rescan (subtree, 1234 entries) took 1.8s");
+    }
+
+    #[test]
+    fn the_system_log_line_for_lost_history_counts_roots_and_names_none() {
+        let line = history_lost_public_line(2);
+        assert_eq!(
+            line,
+            "attic: file system events were lost; rescanning 2 roots in full"
+        );
     }
 
     #[test]
