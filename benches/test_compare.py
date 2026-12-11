@@ -49,6 +49,13 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(out[2], "| **Typical:** project | 4.4 ms | 2.7 ms | x0.61 |")
         self.assertEqual(out[3], "| Stress: wide | 319 ms | 315 ms | x0.99 |")
 
+    def test_p90_columns_appear_when_the_rows_carry_them(self):
+        rows = [{"kind": "typical", "what": "project", "base": 4.4, "new": 2.7, "base_p90": 5.1, "new_p90": 3.0}]
+        out = compare.table(rows, "origin/main").splitlines()
+        self.assertEqual(out[0], "| Scenario | origin/main | new | change | p90 origin/main | p90 new |")
+        self.assertEqual(out[1], "|---|---|---|---|---|---|")
+        self.assertEqual(out[2], "| **Typical:** project | 4.4 ms | 2.7 ms | x0.61 | 5.1 ms | 3.0 ms |")
+
     def test_a_table_without_a_base_has_one_column_of_numbers(self):
         out = compare.table([{"kind": "typical", "what": "project", "new": 2.7}]).splitlines()
         self.assertEqual(out[0], "| Scenario | median |")

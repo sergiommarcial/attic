@@ -75,6 +75,12 @@ pub fn git(dir: &Path, args: &[&str]) {
             "commit.gpgsign=false",
             "-c",
             "init.defaultBranch=main",
+            // Background gc and maintenance, started by the many commits,
+            // race the pushes and corrupt the half-built repo.
+            "-c",
+            "gc.auto=0",
+            "-c",
+            "maintenance.auto=false",
         ])
         .arg("-C")
         .arg(dir)

@@ -75,18 +75,28 @@ def label(kind, what):
 
 def table(rows, base_name=None):
     """A markdown table. `rows` are dicts with kind, what, new and, when
-    comparing, base (median milliseconds)."""
+    comparing, base (median milliseconds). Rows that also carry new_p90 and
+    base_p90 get two more columns."""
+    with_p90 = bool(base_name) and all("new_p90" in row and "base_p90" in row for row in rows)
     if base_name:
-        out = [f"| Scenario | {base_name} | new | change |", "|---|---|---|---|"]
+        head = f"| Scenario | {base_name} | new | change |"
+        rule = "|---|---|---|---|"
+        if with_p90:
+            head += f" p90 {base_name} | p90 new |"
+            rule += "---|---|"
+        out = [head, rule]
     else:
         out = ["| Scenario | median |", "|---|---|"]
     for row in rows:
         if base_name:
             change = f"x{row['new'] / row['base']:.2f}" if row["base"] >= NOISE_FLOOR_MS else "n/a"
-            out.append(
+            line = (
                 f"| {label(row['kind'], row['what'])} | {fmt_ms(row['base'])} "
                 f"| {fmt_ms(row['new'])} | {change} |"
             )
+            if with_p90:
+                line += f" {fmt_ms(row['base_p90'])} | {fmt_ms(row['new_p90'])} |"
+            out.append(line)
         else:
             out.append(f"| {label(row['kind'], row['what'])} | {fmt_ms(row['new'])} |")
     return "\n".join(out)
@@ -161,9 +171,10 @@ def compare_program(program, bins, trees, runs, only_new):
                 answers[v].add(answer)
         if not only_new and SAME_ANSWER[program] and answers["base"] != answers["new"]:
             sys.exit(f"{program} {name}: the versions disagree: {answers}")
-        row = {"kind": kind, "what": what, "new": median(walls["new"])}
+        row = {"kind": kind, "what": what, "new": median(walls["new"]), "new_p90": p90(walls["new"])}
         if not only_new:
             row["base"] = median(walls["base"])
+            row["base_p90"] = p90(walls["base"])
         rows.append(row)
         print(f"  {program}/{name}: done", file=sys.stderr)
     return rows
