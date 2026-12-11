@@ -1,6 +1,11 @@
 # attic
 
 [![ci](https://github.com/sergiommarcial/attic/actions/workflows/ci.yml/badge.svg)](https://github.com/sergiommarcial/attic/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/sergiommarcial/attic)](https://github.com/sergiommarcial/attic/releases/latest)
+[![license: MIT](https://img.shields.io/github/license/sergiommarcial/attic)](LICENSE)
+[![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)](#install)
+[![rust 1.96+](https://img.shields.io/badge/rust-1.96%2B-orange)](Cargo.toml)
+[![homebrew](https://img.shields.io/badge/homebrew-sergiommarcial%2Fattic-fbb040)](https://github.com/sergiommarcial/homebrew-attic)
 
 attic shows where your Mac's disk space went and helps you get it back. It
 lists the largest and least recently used folders and files, suggests what
@@ -205,21 +210,21 @@ alternately, each measurement a fresh process. Each `git` call costs about
 7 ms, so the figures are mostly a count of calls. A new column is added at
 each release that changes these numbers.
 
-| Check for one suggestion | 0.1.0 | 0.2.0 |
-|---|---|---|
-| **Typical:** project, 2k files, 10 branches, clean | 42.6 ms | 50.8 ms |
-| **Typical:** same project, one untracked file | 13.1 ms | 13.1 ms |
-| **Typical:** ignored `node_modules` (10k files) inside a repo | 14.1 ms | 23.0 ms |
-| **Typical:** folder holding 5 clean projects | 204 ms | 241 ms |
-| **Typical:** plain folder, 500 files, no repo | 0.5 ms | 0.4 ms |
-| Stress: clean repo, 20k files | 75.3 ms | 85.7 ms |
-| Stress: dirty repo, 20k files | 80.7 ms | 80.8 ms |
-| Stress: clean repo, 300 branches, 1000 commits | 34.9 ms | 61.0 ms |
-| Stress: clean repo, 1000 branches, 300 commits | 29.0 ms | 71.7 ms |
-| Stress: folder holding 40 clean repos | 2.2 s | 2.8 s |
-| Stress: 100k files, no repo | 67.2 ms | 67.8 ms |
-| Stress: folder inside a repo, 20k untracked files | 13.8 ms | 24.8 ms |
-| Stress: clean tracked folder inside a repo | 0.1 ms | 11.0 ms |
+| Check for one suggestion | 0.1.0 | 0.2.0 | 0.3.0 |
+|---|---|---|---|
+| **Typical:** project, 2k files, 10 branches, clean | 42.6 ms | 50.8 ms | 40.0 ms |
+| **Typical:** same project, one untracked file | 13.1 ms | 13.1 ms | 9.8 ms |
+| **Typical:** ignored `node_modules` (10k files) inside a repo | 14.1 ms | 23.0 ms | 17.6 ms |
+| **Typical:** folder holding 5 clean projects | 204 ms | 241 ms | 195 ms |
+| **Typical:** plain folder, 500 files, no repo | 0.5 ms | 0.4 ms | 0.3 ms |
+| Stress: clean repo, 20k files | 75.3 ms | 85.7 ms | 55.7 ms |
+| Stress: dirty repo, 20k files | 80.7 ms | 80.8 ms | 48.3 ms |
+| Stress: clean repo, 300 branches, 1000 commits | 34.9 ms | 61.0 ms | 35.8 ms |
+| Stress: clean repo, 1000 branches, 300 commits | 29.0 ms | 71.7 ms | 53.6 ms |
+| Stress: folder holding 40 clean repos | 2.2 s | 2.8 s | 1.5 s |
+| Stress: 100k files, no repo | 67.2 ms | 67.8 ms | 46.7 ms |
+| Stress: folder inside a repo, 20k untracked files | 13.8 ms | 24.8 ms | 17.6 ms |
+| Stress: clean tracked folder inside a repo | 0.1 ms | 11.0 ms | 8.4 ms |
 
 The "inside a repo" rows are new work: 0.1.0 never looked at the repository
 around a suggestion, so its column is the directory walk alone (0.1 ms is
@@ -257,13 +262,21 @@ takes the longest; after that the service only rescans what changed. Times are
 medians of 15 runs on one Mac, warm cache, on synthetic trees in a temp
 folder, measured the same way as above. A cold disk is slower and gains less.
 
-| Scan | 0.1.0 | 0.2.0 |
-|---|---|---|
-| **Typical:** project, 3k files | 5.5 ms | 3.5 ms |
-| **Typical:** home-like tree, 146k files | 456 ms | 187 ms |
-| Stress: home-like tree, every file a row | 401 ms | 202 ms |
-| Stress: 400 folders, 8k files | 21.2 ms | 11.2 ms |
-| Stress: one folder, 100k files | 270 ms | 283 ms |
+| Scan | 0.1.0 | 0.2.0 | 0.3.0 |
+|---|---|---|---|
+| **Typical:** project, 3k files | 5.5 ms | 3.5 ms | 3.0 ms |
+| **Typical:** home-like tree, 146k files | 456 ms | 187 ms | 162 ms |
+| Stress: home-like tree, every file a row | 401 ms | 202 ms | 166 ms |
+| Stress: 400 folders, 8k files | 21.2 ms | 11.2 ms | 9.6 ms |
+| Stress: one folder, 100k files | 270 ms | 283 ms | 214 ms |
+
+The 0.3.0 column is a separate run (`make bench BASE=v0.2.0`, 15 runs, the
+machine quieter than for the older columns), so compare 0.3.0 with 0.2.0
+only through the same run: 0.3.0 took 0.98 to 1.03 times the 0.2.0
+time on every row, in scan, probe and store. The 0.3.0 code (system logging,
+permanent delete, the move into domain contexts) did not change speed. The
+store scenarios, which the older columns never covered, run at the same
+speed in both versions (rewriting a 3k-entry project 20 times: 123 ms in both).
 
 The speedup comes from reading file sizes on the walker's worker threads
 ([ADR-006](docs/adr/ADR-006-stat-on-worker-threads.md)). CPU time goes up by
