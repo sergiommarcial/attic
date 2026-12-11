@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use attic_core::Config;
-use attic_core::scan::{full_scan, scan_subtree};
-use attic_core::store::{Entry, Flags, Kind, Store};
+use attic_core::inventory::{Entry, Flags, Kind, Store};
+use attic_core::inventory::{full_scan, scan_subtree};
+use attic_core::kernel::Config;
 
 const MB: usize = 1_000_000;
 
@@ -222,6 +222,6 @@ fn full_scan_stores_rows_and_reports_progress() {
     .unwrap();
     let want = blocks(&root.join("a.bin")) + blocks(&root.join("sub/b.bin"));
     assert_eq!(store.get(&root).unwrap().unwrap().size, want);
-    assert!(store.meta("full_scan_done_at").unwrap().is_some());
+    assert!(store.scan_done_at().unwrap().is_some());
     assert!(calls >= 1, "progress is reported at least once per root");
 }

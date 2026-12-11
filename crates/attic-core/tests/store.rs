@@ -3,8 +3,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use attic_core::AtticError;
-use attic_core::store::{Entry, Flags, Kind, Store};
+use attic_core::inventory::{Entry, Flags, Kind, ScanProgress, Store};
+use attic_core::kernel::AtticError;
 
 fn dir(path: &str, size: u64, files: u64) -> Entry {
     Entry {
@@ -157,15 +157,60 @@ fn unreadable_listed() {
 }
 
 #[test]
-fn meta_round_trips() {
+fn the_resume_point_round_trips() {
     let mut store = Store::open_in_memory().unwrap();
-    assert_eq!(store.meta("fsevents_last_id").unwrap(), None);
-    store.set_meta("fsevents_last_id", "42").unwrap();
-    store.set_meta("fsevents_last_id", "43").unwrap();
-    assert_eq!(
-        store.meta("fsevents_last_id").unwrap().as_deref(),
-        Some("43")
-    );
+    assert_eq!(store.resume_point().unwrap(), None);
+    store.set_resume_point(42).unwrap();
+    store.set_resume_point(43).unwrap();
+    assert_eq!(store.resume_point().unwrap(), Some(43));
+}
+
+#[test]
+fn applied_batches_start_at_zero_and_count_up() {
+    let mut store = Store::open_in_memory().unwrap();
+    assert_eq!(store.applied_batches().unwrap(), 0);
+    store.transaction(|tx| tx.count_applied_batch()).unwrap();
+    store.transaction(|tx| tx.count_applied_batch()).unwrap();
+    assert_eq!(store.applied_batches().unwrap(), 2);
+}
+
+#[test]
+fn a_scan_reports_progress_until_it_finishes() {
+    let mut store = Store::open_in_memory().unwrap();
+    assert_eq!(store.scan_done_at().unwrap(), None);
+    assert_eq!(store.scan_progress().unwrap(), None);
+    let progress = ScanProgress {
+        dirs: 12,
+        bytes: 3456,
+        current: PathBuf::from("/h/a folder with spaces"),
+    };
+    store.record_scan_progress(&progress).unwrap();
+    assert_eq!(store.scan_progress().unwrap(), Some(progress));
+    store.finish_scan(1_000).unwrap();
+    assert_eq!(store.scan_progress().unwrap(), None);
+    assert_eq!(store.scan_done_at().unwrap(), Some(1_000));
+}
+
+#[test]
+fn the_notification_baseline_is_recorded_and_lowered() {
+    let mut store = Store::open_in_memory().unwrap();
+    assert_eq!(store.last_notification().unwrap(), None);
+    store.record_notification(5_000, 100).unwrap();
+    assert_eq!(store.last_notification().unwrap(), Some((5_000, 100)));
+    store.lower_notified_total(2_000).unwrap();
+    assert_eq!(store.last_notification().unwrap(), Some((2_000, 100)));
+}
+
+#[test]
+fn activity_changes_when_the_service_writes_and_not_otherwise() {
+    let mut store = Store::open_in_memory().unwrap();
+    let before = store.activity().unwrap();
+    assert_eq!(store.activity().unwrap(), before);
+    store.transaction(|tx| tx.count_applied_batch()).unwrap();
+    let after_batch = store.activity().unwrap();
+    assert_ne!(after_batch, before);
+    store.set_resume_point(1).unwrap();
+    assert_ne!(store.activity().unwrap(), after_batch);
 }
 
 #[test]
@@ -176,14 +221,11 @@ fn transaction_reads_and_writes_together() {
             assert_eq!(tx.get(Path::new("/h/a"))?.map(|e| e.size), Some(10));
             assert_eq!(tx.children(Path::new("/h"))?.len(), 1);
             tx.remove_subtree(Path::new("/h/a"))?;
-            tx.set_meta("fsevents_last_id", "7")
+            tx.set_resume_point(7)
         })
         .unwrap();
     assert_eq!(size_of(&store, "/h/a"), None);
-    assert_eq!(
-        store.meta("fsevents_last_id").unwrap().as_deref(),
-        Some("7")
-    );
+    assert_eq!(store.resume_point().unwrap(), Some(7));
 }
 
 #[test]
@@ -192,10 +234,10 @@ fn opens_on_disk_and_reopens() {
     let db = dir_.path().join("nested/attic.db");
     {
         let mut store = Store::open(&db).unwrap();
-        store.set_meta("k", "v").unwrap();
+        store.set_resume_point(9).unwrap();
     }
     let store = Store::open(&db).unwrap();
-    assert_eq!(store.meta("k").unwrap().as_deref(), Some("v"));
+    assert_eq!(store.resume_point().unwrap(), Some(9));
 }
 
 #[test]

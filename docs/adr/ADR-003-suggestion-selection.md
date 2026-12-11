@@ -125,3 +125,14 @@ repository, and untracked files there will warn.
 
 - Letting a later ancestor absorb chosen children: it made broad parents the
   top suggestions on a real home (found in review).
+
+## Diagrams
+
+*Direction, 2026-12-11.* Drawn since this was written: [suggestions](../diagrams/contexts/suggestions.md), [Seeing what could be cleaned](../diagrams/journeys/seeing-what-could-be-cleaned.md).
+
+## Domain documents
+
+*Direction, 2026-12-11.* Picking and probes now live in the `suggestions` context, split into `picking.rs`, `probe.rs` and `system_probe.rs` ([ADR-007](ADR-007-domain-contexts.md)). The decision stands.
+
+- [Glossary](../glossary.md)
+- [Context map](../diagrams/contexts/overview.md)

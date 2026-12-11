@@ -5,13 +5,14 @@ use std::fs::Metadata;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use jwalk::WalkDirGeneric;
 
-use crate::Config;
-use crate::Result;
-use crate::store::{Entry, Flags, Kind, Store};
+use super::entry::{Entry, Flags, Kind};
+use super::store::Store;
+use crate::kernel::Result;
+use crate::kernel::{Config, now};
 
 /// Folders macOS owns. They are never walked into, whatever the roots say.
 pub const SYSTEM_PATHS: [&str; 7] = [
@@ -243,12 +244,12 @@ fn roll_up(dirs: &mut HashMap<PathBuf, Dir>, root: &Path) {
 }
 
 /// Scans every root into the store, replacing what it held for them, then
-/// records `full_scan_done_at`. Progress also goes to the `scan_progress`
-/// meta key, as `dirs bytes current`, so the terminal app can show it.
+/// marks the scan done. Progress is recorded as it goes
+/// ([`Store::scan_progress`]), so the terminal app can show it.
 ///
 /// # Errors
 ///
-/// [`crate::AtticError::Db`] when the store fails.
+/// [`crate::kernel::AtticError::Db`] when the store fails.
 pub fn full_scan(
     store: &mut Store,
     roots: &[PathBuf],
@@ -259,23 +260,14 @@ pub fn full_scan(
         let mut failed = Ok(());
         let entries = scan_with_progress(root, cfg, &mut |p| {
             progress(p);
-            let line = format!("{} {} {}", p.dirs, p.bytes, p.current.display());
-            if let Err(e) = store.set_meta("scan_progress", &line) {
+            if let Err(e) = store.record_scan_progress(p) {
                 failed = Err(e);
             }
         })?;
         failed?;
         store.replace_subtree(root, &entries)?;
     }
-    store.set_meta("scan_progress", "")?;
-    store.set_meta("full_scan_done_at", &now().to_string())
-}
-
-/// Seconds since the epoch, now.
-pub fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+    store.finish_scan(now())
 }
 
 fn allocated(meta: &Metadata) -> u64 {

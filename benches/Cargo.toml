@@ -12,6 +12,9 @@ publish = false
 # generated from the root one (compare.py --sync-lock), not committed.
 [workspace]
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(attic_flat_layout)'] }
+
 [dependencies]
 attic-core = { path = "../crates/attic-core" }
 libc = "0.2.191"

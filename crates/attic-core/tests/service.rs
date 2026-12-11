@@ -4,13 +4,14 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use attic_core::events::{Change, EventBatch, LAST_EVENT_ID, ScriptedEvents};
-use attic_core::notify::RecordingNotifier;
-use attic_core::pending::{MAX_WAIT, QUIET};
-use attic_core::scan::full_scan;
-use attic_core::service::{Flow, Service, load_config, roots};
-use attic_core::store::{Entry, Store};
-use attic_core::{Config, Paths};
+use attic_core::alerts::RecordingNotifier;
+use attic_core::inventory::full_scan;
+use attic_core::inventory::{Change, EventBatch};
+use attic_core::inventory::{Entry, Store};
+use attic_core::kernel::{Config, Paths};
+use attic_core::kernel::{load_config, roots};
+use attic_core::service::{Flow, Service};
+use attic_core::watching::{MAX_WAIT, QUIET, ScriptedEvents};
 
 const T0: i64 = 2_000_000_000;
 
@@ -69,12 +70,9 @@ fn first_run_scans_then_applies_events() {
     assert_eq!(service.step(Duration::ZERO).unwrap(), Flow::Continue);
 
     let store = Store::open(&paths.db).unwrap();
-    assert!(store.meta("full_scan_done_at").unwrap().is_some());
+    assert!(store.scan_done_at().unwrap().is_some());
     assert!(store.get(&paths.home.join("docs/b.bin")).unwrap().is_some());
-    assert_eq!(
-        store.meta("fsevents_last_id").unwrap().as_deref(),
-        Some("9")
-    );
+    assert_eq!(store.resume_point().unwrap(), Some(9));
 }
 
 #[test]
@@ -107,8 +105,8 @@ fn notifies_once_when_threshold_crossed() {
     assert!(sent[0].1.starts_with("About "), "{}", sent[0].1);
     let store = Store::open(&paths.db).unwrap();
     assert_eq!(
-        store.meta("last_notified_at").unwrap().as_deref(),
-        Some(T0.to_string().as_str())
+        store.last_notification().unwrap().map(|(_, at)| at),
+        Some(T0)
     );
 }
 
@@ -200,7 +198,7 @@ fn own_database_folder_is_excluded() {
             .excludes
             .contains(&paths.db.parent().unwrap().to_path_buf())
     );
-    let loaded = attic_core::service::load_config(&paths);
+    let loaded = attic_core::kernel::load_config(&paths);
     assert!(
         loaded
             .excludes
@@ -211,7 +209,7 @@ fn own_database_folder_is_excluded() {
 #[test]
 fn the_trash_is_never_scanned() {
     let (_d, paths) = home();
-    let cfg = attic_core::service::load_config(&paths);
+    let cfg = attic_core::kernel::load_config(&paths);
     assert!(cfg.excludes.contains(&paths.home.join(".Trash")));
 }
 
@@ -317,7 +315,7 @@ fn reconcile_rereads_folders_that_were_unreadable() {
         .get(&locked)
         .unwrap()
         .unwrap();
-    assert!(!row.flags.contains(attic_core::store::Flags::UNREADABLE));
+    assert!(!row.flags.contains(attic_core::inventory::Flags::UNREADABLE));
     assert!(row.size > 0);
 }
 
@@ -374,11 +372,8 @@ fn assert_matches_disk(paths: &Paths) {
     assert_eq!(rows(&Store::open(&paths.db).unwrap()), rows(&fresh));
 }
 
-fn stored_id(paths: &Paths) -> Option<String> {
-    Store::open(&paths.db)
-        .unwrap()
-        .meta("fsevents_last_id")
-        .unwrap()
+fn stored_id(paths: &Paths) -> Option<u64> {
+    Store::open(&paths.db).unwrap().resume_point().unwrap()
 }
 
 fn has(paths: &Paths, rel: &str) -> bool {
@@ -411,7 +406,7 @@ fn an_event_waits_until_the_folder_is_quiet() {
     now.set(T0 + QUIET);
     s.step(Duration::ZERO).unwrap();
     assert!(has(&paths, "docs/b.bin"));
-    assert_eq!(stored_id(&paths).as_deref(), Some("9"));
+    assert_eq!(stored_id(&paths), Some(9));
 }
 
 #[test]
@@ -455,10 +450,10 @@ fn the_stored_id_never_passes_a_pending_folder() {
     s.step(Duration::ZERO).unwrap();
     now.set(T0 + QUIET);
     s.step(Duration::ZERO).unwrap();
-    assert_eq!(stored_id(&paths).as_deref(), Some("10"));
+    assert_eq!(stored_id(&paths), Some(10));
     now.set(T0 + 4 + QUIET);
     s.step(Duration::ZERO).unwrap();
-    assert_eq!(stored_id(&paths).as_deref(), Some("20"));
+    assert_eq!(stored_id(&paths), Some(20));
 }
 
 #[test]
@@ -482,7 +477,7 @@ fn lost_history_is_applied_at_once_and_clears_what_was_pending() {
     write_old(&paths.home.join("other/x.bin"), 300_000);
     s.step(Duration::ZERO).unwrap();
     assert_matches_disk(&paths);
-    assert_eq!(stored_id(&paths).as_deref(), Some("30"));
+    assert_eq!(stored_id(&paths), Some(30));
     write_old(&paths.home.join("docs/d.bin"), 300_000);
     now.set(T0 + MAX_WAIT);
     s.step(Duration::ZERO).unwrap();
@@ -536,11 +531,8 @@ fn an_ancestor_and_a_descendant_due_at_different_times_match_a_fresh_scan() {
     assert_matches_disk(&paths);
 }
 
-fn applied_batches(paths: &Paths) -> Option<String> {
-    Store::open(&paths.db)
-        .unwrap()
-        .meta("applied_batches")
-        .unwrap()
+fn applied_batches(paths: &Paths) -> u64 {
+    Store::open(&paths.db).unwrap().applied_batches().unwrap()
 }
 
 #[test]
@@ -550,10 +542,7 @@ fn every_apply_leaves_a_mark_the_app_can_see_even_when_the_stored_id_stays() {
         write_old(&paths.home.join(dir).join("x.bin"), 600_000);
     }
     config(&paths, SMALL_CONFIG);
-    Store::open(&paths.db)
-        .unwrap()
-        .set_meta(LAST_EVENT_ID, "5")
-        .unwrap();
+    Store::open(&paths.db).unwrap().set_resume_point(5).unwrap();
     let notifier = RecordingNotifier::default();
     let now = Cell::new(T0);
     let clock = || now.get();
@@ -572,12 +561,12 @@ fn every_apply_leaves_a_mark_the_app_can_see_even_when_the_stored_id_stays() {
     }
     now.set(T0 + 6);
     s.step(Duration::ZERO).unwrap();
-    assert_eq!(stored_id(&paths).as_deref(), Some("5"));
+    assert_eq!(stored_id(&paths), Some(5));
     let first = applied_batches(&paths);
-    assert!(first.is_some(), "the apply left no mark");
+    assert!(first > 0, "the apply left no mark");
     now.set(T0 + 8);
     s.step(Duration::ZERO).unwrap();
-    assert_eq!(stored_id(&paths).as_deref(), Some("5"));
+    assert_eq!(stored_id(&paths), Some(5));
     assert_ne!(applied_batches(&paths), first);
 }
 

@@ -1,11 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use attic_core::AtticError;
-use attic_core::Config;
-use attic_core::scan::full_scan;
-use attic_core::store::Store;
-use attic_core::trash::{RecordingTrasher, TrashOutcome, Trasher, move_to_trash};
+use attic_core::cleanup::{RecordingTrasher, TrashOutcome, Trasher, move_to_trash};
+use attic_core::inventory::Store;
+use attic_core::inventory::full_scan;
+use attic_core::kernel::AtticError;
+use attic_core::kernel::Config;
 
 fn setup() -> (tempfile::TempDir, PathBuf, Store) {
     let dir = tempfile::tempdir().unwrap();
@@ -57,7 +57,7 @@ fn already_gone_removes_rows() {
 struct Failing;
 
 impl Trasher for Failing {
-    fn trash(&self, path: &Path) -> attic_core::Result<()> {
+    fn trash(&self, path: &Path) -> attic_core::kernel::Result<()> {
         Err(AtticError::Trash {
             path: path.to_path_buf(),
             message: "nope".into(),

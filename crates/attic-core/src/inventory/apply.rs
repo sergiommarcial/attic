@@ -6,10 +6,11 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::events::{APPLIED_BATCHES, EventBatch, LAST_EVENT_ID};
-use crate::scan::{file_size, scan_subtree, skipped_by};
-use crate::store::{Entry, Flags, Kind, Store, Tx};
-use crate::{Config, Result};
+use super::change::EventBatch;
+use super::entry::{Entry, Flags, Kind};
+use super::scan::{file_size, scan_subtree, skipped_by};
+use super::store::{Store, Tx};
+use crate::kernel::{Config, Result};
 
 /// Applies one batch: folders that vanished are removed, new folders and
 /// `subtree` changes are scanned in full, other folders are re-read one
@@ -23,14 +24,13 @@ use crate::{Config, Result};
 ///
 /// # Errors
 ///
-/// [`crate::AtticError::Db`] when the store fails.
+/// [`crate::kernel::AtticError::Db`] when the store fails.
 pub fn apply_batch(
     store: &mut Store,
     roots: &[PathBuf],
     batch: &EventBatch,
     cfg: &Config,
 ) -> Result<()> {
-    let last_id = batch.last_id.to_string();
     let plans = if batch.history_lost {
         eprintln!("{}", history_lost_line(roots));
         roots
@@ -50,12 +50,8 @@ pub fn apply_batch(
         for plan in &plans {
             plan.apply(tx)?;
         }
-        tx.set_meta(LAST_EVENT_ID, &last_id)?;
-        let applied = tx
-            .meta(APPLIED_BATCHES)?
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(0);
-        tx.set_meta(APPLIED_BATCHES, &(applied + 1).to_string())
+        tx.set_resume_point(batch.last_id)?;
+        tx.count_applied_batch()
     })
 }
 

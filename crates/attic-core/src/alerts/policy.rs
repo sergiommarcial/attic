@@ -1,10 +1,6 @@
-//! When to tell the user there is something to clean, and how.
+//! When a notification is due, and what it says.
 
-use std::cell::RefCell;
-use std::process::Command;
-
-use crate::units::human;
-use crate::{AtticError, Config, Result};
+use crate::kernel::{Config, human};
 
 const DAY: i64 = 86_400;
 
@@ -32,76 +28,17 @@ pub fn message(total: u64) -> String {
     )
 }
 
-/// Sends a notification.
-pub trait Notifier {
-    /// Shows `body` under `title`.
-    ///
-    /// # Errors
-    ///
-    /// [`AtticError::Command`] when it could not be shown.
-    fn send(&self, title: &str, body: &str) -> Result<()>;
-}
-
-/// Uses `osascript`'s `display notification`. Clicking it does nothing,
-/// since that needs a signed app bundle.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct OsascriptNotifier;
-
-impl Notifier for OsascriptNotifier {
-    fn send(&self, title: &str, body: &str) -> Result<()> {
-        let fail = |message: String| AtticError::Command {
-            program: "osascript".into(),
-            message,
-        };
-        let out = Command::new("osascript")
-            .arg("-e")
-            .arg(applescript(title, body))
-            .output()
-            .map_err(|e| fail(e.to_string()))?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(fail(
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ))
-        }
-    }
-}
-
-/// Keeps what it was asked to send. For tests.
-#[derive(Debug, Default)]
-pub struct RecordingNotifier {
-    sent: RefCell<Vec<(String, String)>>,
-}
-
-impl RecordingNotifier {
-    /// Every `(title, body)` sent so far.
-    pub fn sent(&self) -> Vec<(String, String)> {
-        self.sent.borrow().clone()
-    }
-}
-
-impl Notifier for RecordingNotifier {
-    fn send(&self, title: &str, body: &str) -> Result<()> {
-        self.sent.borrow_mut().push((title.into(), body.into()));
-        Ok(())
-    }
-}
-
-/// The AppleScript line for a notification, with `"` and `\` escaped.
-pub fn applescript(title: &str, body: &str) -> String {
-    let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-    format!(
-        "display notification \"{}\" with title \"{}\"",
-        quote(body),
-        quote(title)
-    )
+/// The baseline to lower to when a cleanup brought `total` below the one of
+/// the last notification (`last` = its total and time), so the next
+/// notification is measured from what is left.
+pub fn lowered_baseline(total: u64, last: Option<(u64, i64)>) -> Option<u64> {
+    last.filter(|&(last_total, _)| total < last_total)
+        .map(|_| total)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Config;
 
     const GB: u64 = 1_000_000_000;
     const DAY: i64 = 86_400;
@@ -152,10 +89,18 @@ mod tests {
     }
 
     #[test]
-    fn escapes_quotes_and_backslashes() {
-        assert_eq!(
-            applescript("attic", r#"say "hi" \ bye"#),
-            r#"display notification "say \"hi\" \\ bye" with title "attic""#
-        );
+    fn a_lower_total_lowers_the_baseline() {
+        assert_eq!(lowered_baseline(2 * GB, Some((5 * GB, 100))), Some(2 * GB));
+    }
+
+    #[test]
+    fn an_equal_or_higher_total_keeps_the_baseline() {
+        assert_eq!(lowered_baseline(5 * GB, Some((5 * GB, 100))), None);
+        assert_eq!(lowered_baseline(9 * GB, Some((5 * GB, 100))), None);
+    }
+
+    #[test]
+    fn with_no_notification_yet_there_is_no_baseline() {
+        assert_eq!(lowered_baseline(2 * GB, None), None);
     }
 }

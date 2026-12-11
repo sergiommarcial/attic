@@ -2,8 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use attic_core::events::{EventBatch, EventSource};
-use attic_core::fsevents::{FsEventSource, current_event_id};
+use attic_core::inventory::EventBatch;
+use attic_core::watching::{EventSource, FsEventSource, current_event_id};
 
 fn temp() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();

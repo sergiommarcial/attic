@@ -7,8 +7,8 @@
 
 use std::path::Path;
 
+use attic_bench::api::{Probe, SystemProbe};
 use attic_bench::{Scenario, add_history, git, measure, print_list, repo, write_files};
-use attic_core::probe::{Probe, SystemProbe};
 
 const fn s(kind: &'static str, name: &'static str, what: &'static str) -> Scenario {
     Scenario { kind, name, what }

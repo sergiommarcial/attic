@@ -1,4 +1,6 @@
-//! Sizes in decimal units, as Finder shows them.
+//! Sizes in decimal units, as Finder shows them, ages, and the clock.
+
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const UNITS: [(&str, u64); 4] = [
     ("TB", 1_000_000_000_000),
@@ -58,6 +60,13 @@ pub fn age(days: u64) -> String {
         _ => (days / 365, "year"),
     };
     format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+}
+
+/// Seconds since the epoch, now.
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 #[cfg(test)]

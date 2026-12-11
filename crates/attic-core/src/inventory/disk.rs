@@ -5,7 +5,7 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use crate::{AtticError, Result};
+use crate::kernel::{AtticError, Result};
 
 /// A volume's size and free space, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -28,7 +28,7 @@ impl DiskUsage {
 /// # Errors
 ///
 /// [`AtticError::Io`] when `statfs` fails.
-pub fn usage(path: &Path) -> Result<DiskUsage> {
+pub fn volume_usage(path: &Path) -> Result<DiskUsage> {
     let c_path = CString::new(path.as_os_str().as_bytes())
         .map_err(|e| AtticError::io(path, io::Error::new(io::ErrorKind::InvalidInput, e)))?;
     // SAFETY: `statfs` fills the zeroed struct for a valid C string.
@@ -50,7 +50,7 @@ mod tests {
     #[test]
     fn usage_of_temp_dir_is_sane() {
         let dir = tempfile::tempdir().unwrap();
-        let u = usage(dir.path()).unwrap();
+        let u = volume_usage(dir.path()).unwrap();
         assert!(u.total > 0);
         assert!(u.available <= u.total);
         assert_eq!(u.used(), u.total - u.available);
@@ -58,6 +58,6 @@ mod tests {
 
     #[test]
     fn missing_path_is_an_error() {
-        assert!(usage(std::path::Path::new("/no/such/attic/path")).is_err());
+        assert!(volume_usage(std::path::Path::new("/no/such/attic/path")).is_err());
     }
 }

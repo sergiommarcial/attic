@@ -55,3 +55,14 @@ stateDiagram-v2
 - `fsevent-sys`: deprecated, fails the lint gate.
 - `objc2-core-services`: maintained, but a much larger dependency for six calls.
 - `notify`: no event ids, so no replay after a restart.
+
+## Diagrams
+
+*Direction, 2026-12-11.* Drawn since this was written: [watching](../diagrams/contexts/watching.md).
+
+## Domain documents
+
+*Direction, 2026-12-11.* The FFI now lives in `watching/fsevents.rs` ([ADR-007](ADR-007-domain-contexts.md)). The decision stands.
+
+- [Glossary](../glossary.md)
+- [Context map](../diagrams/contexts/overview.md)

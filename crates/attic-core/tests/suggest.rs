@@ -1,9 +1,8 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
-use attic_core::probe::{FakeProbe, Probe};
-use attic_core::store::{Entry, Flags, Kind};
-use attic_core::suggest::{Warning, suggest};
+use attic_core::inventory::{Entry, Flags, Kind};
+use attic_core::suggestions::{FakeProbe, Probe, Warning, suggest};
 
 const DAY: i64 = 86_400;
 const NOW: i64 = 1_000 * DAY;
@@ -31,7 +30,7 @@ fn file(path: &str, size: u64, idle: i64) -> Entry {
     entry(path, Kind::File, size, idle)
 }
 
-fn run(entries: &[Entry], probe: &dyn Probe, limit: usize) -> attic_core::suggest::Suggestions {
+fn run(entries: &[Entry], probe: &dyn Probe, limit: usize) -> attic_core::suggestions::Suggestions {
     suggest(
         entries,
         Path::new("/h"),
@@ -42,7 +41,7 @@ fn run(entries: &[Entry], probe: &dyn Probe, limit: usize) -> attic_core::sugges
     )
 }
 
-fn paths(s: &attic_core::suggest::Suggestions) -> Vec<&Path> {
+fn paths(s: &attic_core::suggestions::Suggestions) -> Vec<&Path> {
     s.items.iter().map(|i| i.path.as_path()).collect()
 }
 
@@ -142,7 +141,7 @@ fn newer_change_beats_an_older_spotlight_date() {
 
 #[test]
 fn protected_paths_are_reported() {
-    use attic_core::suggest::is_protected;
+    use attic_core::suggestions::is_protected;
     let roots = [PathBuf::from("/h"), PathBuf::from("/data")];
     for p in ["/h", "/data", "/h/Music", "/h/Library"] {
         assert!(is_protected(Path::new(p), Path::new("/h"), &roots), "{p}");
@@ -258,6 +257,6 @@ fn assess_warns_about_a_nested_item() {
     let s = run(&entries, &probe, 20);
     let mut nested = s.items[0].nested[0].clone();
     assert!(nested.warnings.is_empty());
-    attic_core::suggest::assess(&mut nested, Path::new("/h"), NOW, &probe);
+    attic_core::suggestions::assess(&mut nested, Path::new("/h"), NOW, &probe);
     assert_eq!(nested.warnings, [Warning::UnsavedRepo]);
 }
