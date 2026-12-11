@@ -5,12 +5,10 @@ pub mod ui;
 
 use std::time::Duration;
 
+use attic_core::cleanup::FinderTrasher;
 use attic_core::inventory::{Store, volume_usage};
-use attic_core::kernel::now;
-use attic_core::kernel::{AtticError, Paths, Result};
-use attic_core::kernel::{load_config, roots};
+use attic_core::kernel::{AtticError, Paths, Result, load_config, now, roots};
 use attic_core::suggestions::{CachedProbe, SystemProbe};
-use attic_core::trash::FinderTrasher;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
 use crate::commands::agent_loaded;

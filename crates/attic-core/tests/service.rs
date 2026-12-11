@@ -4,12 +4,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use attic_core::alerts::RecordingNotifier;
 use attic_core::inventory::full_scan;
 use attic_core::inventory::{Change, EventBatch};
 use attic_core::inventory::{Entry, Store};
 use attic_core::kernel::{Config, Paths};
 use attic_core::kernel::{load_config, roots};
-use attic_core::notify::RecordingNotifier;
 use attic_core::service::{Flow, Service};
 use attic_core::watching::{MAX_WAIT, QUIET, ScriptedEvents};
 

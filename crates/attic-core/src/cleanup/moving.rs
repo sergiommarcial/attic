@@ -5,9 +5,6 @@ use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ::trash::TrashContext;
-use ::trash::macos::{DeleteMethod, TrashContextExtMacos};
-
 use crate::inventory::Store;
 use crate::kernel::{AtticError, Result};
 
@@ -19,22 +16,6 @@ pub trait Trasher {
     ///
     /// [`AtticError::Trash`] when it stays where it is.
     fn trash(&self, path: &Path) -> Result<()>;
-}
-
-/// Asks Finder, so "Put Back" works afterwards. The first use may make
-/// macOS ask permission to control Finder.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct FinderTrasher;
-
-impl Trasher for FinderTrasher {
-    fn trash(&self, path: &Path) -> Result<()> {
-        let mut context = TrashContext::default();
-        context.set_delete_method(DeleteMethod::Finder);
-        context.delete(path).map_err(|e| AtticError::Trash {
-            path: path.to_path_buf(),
-            message: e.to_string(),
-        })
-    }
 }
 
 /// Moves paths into a folder it was given instead of the Trash, and

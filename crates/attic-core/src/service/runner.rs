@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::alerts::{Notifier, lowered_baseline, message, should_notify};
 use crate::inventory::{self, Store, apply_batch, full_scan};
 use crate::kernel::{Config, Paths, Result, load_config, reload_config, roots};
-use crate::notify::{Notifier, message, should_notify};
 use crate::suggestions::{LIST_LEN, NoProbe, suggest};
 use crate::watching::{EventSource, Pending};
 
@@ -186,11 +186,9 @@ impl<'a> Service<'a> {
         )
         .total;
         let mut last = self.store.last_notification()?;
-        if let Some((last_total, at)) = last
-            && total < last_total
-        {
-            self.store.lower_notified_total(total)?;
-            last = Some((total, at));
+        if let Some(lowered) = lowered_baseline(total, last) {
+            self.store.lower_notified_total(lowered)?;
+            last = last.map(|(_, at)| (lowered, at));
         }
         if should_notify(total, last, now, &self.cfg) {
             if let Err(e) = self.notifier.send("attic", &message(total)) {

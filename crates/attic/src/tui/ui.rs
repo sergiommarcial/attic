@@ -2,8 +2,7 @@
 
 use std::path::Path;
 
-use attic_core::inventory::DiskUsage;
-use attic_core::inventory::Kind;
+use attic_core::inventory::{DiskUsage, Kind};
 use attic_core::kernel::{age, human};
 use attic_core::suggestions::Warning;
 use ratatui::Frame;

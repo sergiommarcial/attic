@@ -3,12 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
+use attic_core::cleanup::{TrashOutcome, Trasher, move_to_trash};
 use attic_core::inventory::{DiskUsage, Entry, Kind, Store, volume_usage};
 use attic_core::kernel::{Config, Paths, Result, human};
 use attic_core::suggestions::{
     LIST_LEN, NoProbe, Probe, Suggestion, Suggestions, Warning, assess, is_protected, suggest,
 };
-use attic_core::trash::{TrashOutcome, Trasher, move_to_trash};
 use ratatui::crossterm::event::KeyCode;
 
 use super::ui::display_path;
@@ -510,13 +510,10 @@ pub(crate) mod tests {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime};
 
-    use attic_core::inventory::DiskUsage;
-    use attic_core::inventory::Store;
-    use attic_core::inventory::full_scan;
-    use attic_core::kernel::now;
-    use attic_core::kernel::{Config, Paths};
+    use attic_core::cleanup::RecordingTrasher;
+    use attic_core::inventory::{DiskUsage, Store, full_scan};
+    use attic_core::kernel::{Config, Paths, now};
     use attic_core::suggestions::FakeProbe;
-    use attic_core::trash::RecordingTrasher;
     use ratatui::crossterm::event::KeyCode;
 
     pub(crate) struct Fixture {

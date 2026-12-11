@@ -1,11 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use attic_core::cleanup::{RecordingTrasher, TrashOutcome, Trasher, move_to_trash};
 use attic_core::inventory::Store;
 use attic_core::inventory::full_scan;
 use attic_core::kernel::AtticError;
 use attic_core::kernel::Config;
-use attic_core::trash::{RecordingTrasher, TrashOutcome, Trasher, move_to_trash};
 
 fn setup() -> (tempfile::TempDir, PathBuf, Store) {
     let dir = tempfile::tempdir().unwrap();

@@ -6,13 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use attic_core::inventory::Store;
-use attic_core::inventory::full_scan;
-use attic_core::kernel::now;
-use attic_core::kernel::{AtticError, Paths, Result};
-use attic_core::kernel::{age, human};
-use attic_core::kernel::{load_config, roots};
-use attic_core::notify::OsascriptNotifier;
+use attic_core::alerts::OsascriptNotifier;
+use attic_core::inventory::{Store, full_scan};
+use attic_core::kernel::{AtticError, Paths, Result, age, human, load_config, now, roots};
 use attic_core::service::Service;
 use attic_core::watching::{FsEventSource, current_event_id};
 
