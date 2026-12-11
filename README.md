@@ -7,6 +7,10 @@ lists the largest and least recently used folders and files, suggests what
 to clean, and moves what you pick to the Trash. Everything stays on your
 machine: attic makes no network requests.
 
+> [!TIP]
+> New here? [docs/usage.md](docs/usage.md) walks through using attic, from the
+> first run to the config file and the logs.
+
 It has two parts in one binary:
 
 - a background service (`attic daemon`) that launchd starts at login. It
@@ -90,8 +94,11 @@ progress.
 In the app: `↑`/`↓` (or `j`/`k`) move, `Tab` switches between the two lists,
 `Enter` opens a folder, `Backspace` goes back, `s` sorts by size or by least
 recently used, `c` moves the selected item to the Trash, `D` deletes it for
-good (off until you turn it on, see below), `u` lists the folders attic
-could not read, `q` quits.
+good, `u` lists the folders attic could not read, `q` quits.
+
+> [!WARNING]
+> `D` is off by default and cannot be undone. Read
+> [Deleting for good](#deleting-for-good) before turning it on.
 
 ## What it suggests
 
@@ -125,23 +132,48 @@ Finder. The background service never deletes anything.
 ### Deleting for good
 
 Moving to the Trash frees nothing until you empty it. If you want the space
-now, `D` deletes the selected item for good: no Trash, no "Put Back". It is
-off until you set `allow_permanent_delete = true` in the config and restart
-the app. Without it, `D` only tells you how to turn it on, and `c` is
-unchanged.
+now, `D` deletes the selected item for good. It is off until you turn it on.
+
+> [!CAUTION]
+> **Deleting for good cannot be undone.** Nothing goes to the Trash, so
+> "Put Back" does not exist for it. The only way back is a backup, such as
+> Time Machine. Use `c` unless you are sure.
+
+To turn it on, set `allow_permanent_delete = true` in the config and restart
+the app. Until then `D` only tells you how to turn it on, and `c` is
+unchanged. The background service never deletes anything, with or without it.
 
 With it on, `D` shows the path, its size and file count, and asks you to type
-the folder's or file's name before anything happens. It refuses, with the
-reason, a top-level folder, a system or applications path (`/System`, `/usr`,
-`/bin`, `/sbin`, `/private`, `/Library`, `/cores`, `/Applications`, `/opt`,
-`~/Applications` and everything inside them, and `/Users` and `/Volumes`
-themselves), anything outside the folders attic has scanned, anything attic
-doesn't list, a symlink, and a git repository with unsaved work. `c` still
-moves an app out of `/Applications` to the Trash. A symlink inside what you delete is removed, never
-followed. Each delete is first written to `~/Library/Logs/attic/deletions.log`
-with its time, path and size, and if that file can't be written nothing is
-deleted. The system log gets a line with the file count and size, without the
-path.
+the folder's or file's name before anything happens. Enter on its own does
+nothing, and `Esc` cancels.
+
+> [!IMPORTANT]
+> `D` refuses, and says why, for:
+>
+> - a top-level folder: a scan root, your home folder, `~/Documents` and the
+>   other standard home folders;
+> - a system or applications path, and everything inside it: `/System`,
+>   `/usr`, `/bin`, `/sbin`, `/private`, `/Library`, `/cores`,
+>   `/Applications`, `/opt` and `~/Applications`, and `/Users` and `/Volumes`
+>   themselves;
+> - anything outside the folders attic has scanned, or that attic does not
+>   list;
+> - a symlink;
+> - a git repository with unsaved work (uncommitted changes, a stash, or
+>   commits no remote has).
+
+`c` follows its own, looser rules, so it can still move an app out of
+`/Applications` to the Trash, and "Put Back" brings it back. A symlink inside
+what you delete is removed, never followed.
+
+> [!NOTE]
+> Every delete for good is first written to `~/Library/Logs/attic/deletions.log`
+> with its time, path and size. If that file can't be written, nothing is
+> deleted. The system log gets a line with the file count and size, without
+> the path.
+
+A very large folder can take a while, and the screen waits until it is done:
+there is no progress and no cancel.
 
 ## Notifications
 
@@ -199,6 +231,11 @@ log_level = "notice"        # error, warning, notice, info or debug: how much th
 allow_permanent_delete = false  # true lets D delete for good, with no Trash
 ```
 
+> [!WARNING]
+> `allow_permanent_delete = true` turns on a delete that cannot be undone.
+> See [Deleting for good](#deleting-for-good). The app reads it when it
+> starts, so restart the app after changing it.
+
 Sizes take `kB`, `MB`, `GB` or `TB` (decimal, as Finder counts) or a plain
 number of bytes. The service picks up changes on its own: new roots are
 scanned, removed roots and newly excluded folders dropped, and a new
@@ -245,8 +282,11 @@ about a fifth, and a single huge folder doesn't get faster.
   keeps the full lines. `log_level` (see Config) picks how much: `notice`
   is the default, `info` adds each applied batch, each notification sent and
   each config reload (add `--info` to `log show`), and `debug` adds why
-  nothing was done. `debug` lines go to the log file only: macOS does not
-  keep debug messages from `syslog`.
+  nothing was done.
+
+> [!NOTE]
+> `debug` lines go to the log file only: macOS does not keep debug messages
+> from `syslog`.
 
 ## Uninstall
 
@@ -259,6 +299,10 @@ attic uninstall
 rm -rf ~/Library/Application\ Support/attic ~/Library/Logs/attic ~/.config/attic
 cargo uninstall attic
 ```
+
+> [!NOTE]
+> `~/Library/Logs/attic` also holds `deletions.log`, the record of anything
+> you deleted for good. Keep that file if you want the record.
 
 ## Development
 
