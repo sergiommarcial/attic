@@ -8,3 +8,4 @@
 | [ADR-004](ADR-004-releases-and-homebrew.md) | Tag-driven releases; CI writes the Homebrew formula into a public tap | Accepted |
 | [ADR-005](ADR-005-coalescing-rescans.md) | Rescans of a busy folder are coalesced: once it is quiet, or once a minute | Accepted |
 | [ADR-006](ADR-006-stat-on-worker-threads.md) | File metadata is read on the walker's worker threads, not in the consuming loop | Accepted |
+| [ADR-007](ADR-007-domain-contexts.md) | `attic-core` is split into domain contexts with one public entry each, enforced by a test | Proposed |
