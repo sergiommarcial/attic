@@ -5,9 +5,17 @@ Mermaid inside Markdown. GitHub draws it and a diff shows what changed.
 | File | Shows |
 |---|---|
 | [contexts/overview.md](contexts/overview.md) | The context map: which context may use which |
-
-More files are listed here as they are added (one per context, journeys,
-data flows).
+| [contexts/inventory.md](contexts/inventory.md) | The store: entries, `meta` keys, scan states |
+| [contexts/watching.md](contexts/watching.md) | The event stream and the pending folder's states |
+| [contexts/suggestions.md](contexts/suggestions.md) | Candidates, picks and probes |
+| [contexts/cleanup.md](contexts/cleanup.md) | Moving a path to the Trash |
+| [contexts/alerts.md](contexts/alerts.md) | When a notification is due |
+| [contexts/service.md](contexts/service.md) | The service loop and its states |
+| [contexts/kernel.md](contexts/kernel.md) | Config, paths, units, errors |
+| [journeys/seeing-what-could-be-cleaned.md](journeys/seeing-what-could-be-cleaned.md) | Opening the app, browsing, moving to the Trash |
+| [journeys/staying-current.md](journeys/staying-current.md) | A file changes, the store follows, a notification |
+| [dataflow/level-0.md](dataflow/level-0.md) | attic and what is outside it, and that nothing leaves the machine |
+| [dataflow/level-1.md](dataflow/level-1.md) | Processes and stores inside attic |
 
 ## Keeping them true
 

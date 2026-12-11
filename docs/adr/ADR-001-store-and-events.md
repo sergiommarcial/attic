@@ -79,3 +79,14 @@ stateDiagram-v2
   write lock past the app's 5 s busy timeout (found in review).
 - Counting a hard link once, where first seen: totals then depended on walk
   order and one-level rescans double counted.
+
+## Diagrams
+
+*Direction, 2026-12-11.* Drawn since this was written: [inventory](../diagrams/contexts/inventory.md), [watching](../diagrams/contexts/watching.md), [Staying current](../diagrams/journeys/staying-current.md).
+
+## Domain documents
+
+*Direction, 2026-12-11.* Amended by [ADR-007](ADR-007-domain-contexts.md): the store, `scan`, `apply` and the change types now live in the `inventory` context, `fsevents` and `pending` in `watching`, and `inventory` is the only code that names the `meta` keys. The decisions here stand.
+
+- [Glossary](../glossary.md)
+- [Context map](../diagrams/contexts/overview.md)

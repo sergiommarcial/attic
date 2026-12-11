@@ -91,3 +91,14 @@ stateDiagram-v2
 - **Formula kept by hand in the tap, CI editing `url` and `sha256`:** the tap
   would need a formula pointing at a release that doesn't exist yet, and the
   `service` block would drift from `launchd.rs`.
+
+## Diagrams
+
+*Direction, 2026-12-11.* No diagram changes.
+
+## Domain documents
+
+*Direction, 2026-12-11.* No change from [ADR-007](ADR-007-domain-contexts.md): releases touch no context.
+
+- [Glossary](../glossary.md)
+- [Context map](../diagrams/contexts/overview.md)

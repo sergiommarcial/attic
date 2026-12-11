@@ -1,8 +1,9 @@
 # Context map
 
 One arrow means "uses the public entry of". No cycles. Defined by
-[ADR-007](../../adr/ADR-007-domain-contexts.md), which is Proposed: this
-shows the target until the code moves.
+[ADR-007](../../adr/ADR-007-domain-contexts.md). The arrows are the allowed
+map in `crates/attic-core/tests/architecture.rs`, which also fails on an
+import the map doesn't allow.
 
 ```mermaid
 flowchart LR

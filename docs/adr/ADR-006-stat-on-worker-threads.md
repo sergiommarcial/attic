@@ -83,3 +83,14 @@ old and new alternated, medians of 15):
 - Replacing the path-keyed map with a stack of folder accumulators by depth:
   relies on jwalk's yield order and addresses 5%, not 83%.
 - Leaving the loop alone: a first scan is the slowest thing attic does.
+
+## Diagrams
+
+*Direction, 2026-12-11.* Drawn since this was written: [inventory](../diagrams/contexts/inventory.md).
+
+## Domain documents
+
+*Direction, 2026-12-11.* The scan now lives in `inventory/scan.rs` ([ADR-007](ADR-007-domain-contexts.md)). The decision stands.
+
+- [Glossary](../glossary.md)
+- [Context map](../diagrams/contexts/overview.md)

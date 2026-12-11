@@ -118,3 +118,14 @@ stateDiagram-v2
 - **A CPU budget:** throttle the whole service to a share of a core. Simple to
   say, but the lag becomes unpredictable and a quiet folder can wait behind a
   busy one.
+
+## Diagrams
+
+*Direction, 2026-12-11.* Drawn since this was written: [watching](../diagrams/contexts/watching.md), [service](../diagrams/contexts/service.md).
+
+## Domain documents
+
+*Direction, 2026-12-11.* The pending map now lives in `watching/pending.rs`, and `Service` in `service/runner.rs` ([ADR-007](ADR-007-domain-contexts.md)). The decision stands.
+
+- [Glossary](../glossary.md)
+- [Context map](../diagrams/contexts/overview.md)

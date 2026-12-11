@@ -1,6 +1,9 @@
 # ADR-007: Domain contexts in attic-core
 
-**Status:** Proposed. Partly built: `kernel`, `inventory`, `watching` and `suggestions` exist; `cleanup`, `alerts` and `service` are still flat modules.
+**Status:** Accepted, built 2026-12-11. Behavior and tests are unchanged, and
+speed too: 2026-12-11, 15 runs against `origin/main` (0.2.0), every scenario
+within x0.99 to x1.03 (scan, probe, and a new `store` program for the
+ancestor-total writes).
 Amends [ADR-001](ADR-001-store-and-events.md) (its module list).
 
 ## Context
@@ -62,14 +65,43 @@ and a test fails on a forbidden import. This ADR applies it.
 9. **`crates/attic-core/tests/architecture.rs` enforces it:** no import of
    another context's inner file, only arrows in the allowed map, no cycle,
    the map equals the arrows in `docs/diagrams/contexts/overview.md`, every
-   context has a diagram file, and every ADR from 007 up has `## Diagrams`
-   and `## Domain documents`.
+   context has a diagram file, and every ADR from 007 up has `## Built as decided, with these differences
+
+- **No `forget`.** `Store::remove_subtree` already says it, and `cleanup`
+  uses it.
+- **More named operations than listed.** Besides `resume_point`,
+  `applied_batches` and the baseline: `scan_done_at`, `scan_progress`,
+  `record_scan_progress`, `finish_scan`, `activity` (the app's redraw stamp,
+  one value in place of four `meta` reads), and on `Tx` `set_resume_point`
+  and `count_applied_batch`. `meta` and `set_meta` are private to `inventory`.
+- **Config rules went to `kernel`.** `load_config`, `reload_config` and
+  `roots` were in `service`; they are config rules.
+- **`reconcile` went to `inventory`**, as a function over the store, the
+  roots and the config. This answers open question 3.
+- **The baseline rule went to `alerts`** (`lowered_baseline`), so `service`
+  holds no policy. Recording a notification now writes the total and the time
+  in one transaction (before, two).
+- **`disk::usage` is exported as `volume_usage`.** Open question 1 stays as
+  decided: `disk` is in `inventory`.
+- **The suggestion module is `picking.rs`**, so the file isn't named like its
+  `suggest` function.
 
 ## Diagrams
 
-Target context map, marked ADR-007. It moves to
-[docs/diagrams/contexts/overview.md](../diagrams/contexts/overview.md) as the
-main diagram when this is built.
+- [Context map](../diagrams/contexts/overview.md), the arrows of the test's
+  allowed map.
+- One file per context, with neighbours, owned data and states:
+  [inventory](../diagrams/contexts/inventory.md),
+  [watching](../diagrams/contexts/watching.md),
+  [suggestions](../diagrams/contexts/suggestions.md),
+  [cleanup](../diagrams/contexts/cleanup.md),
+  [alerts](../diagrams/contexts/alerts.md),
+  [service](../diagrams/contexts/service.md),
+  [kernel](../diagrams/contexts/kernel.md).
+- Journeys: [Seeing what could be cleaned](../diagrams/journeys/seeing-what-could-be-cleaned.md),
+  [Staying current](../diagrams/journeys/staying-current.md).
+- Data flow: [level 0](../diagrams/dataflow/level-0.md),
+  [level 1](../diagrams/dataflow/level-1.md).
 
 ```mermaid
 flowchart LR
@@ -80,24 +112,17 @@ flowchart LR
   watching --> inventory
   suggestions --> inventory
   cleanup --> inventory
-  service --> kernel
-  watching --> kernel
-  inventory --> kernel
-  suggestions --> kernel
-  cleanup --> kernel
-  alerts --> kernel
 ```
 
-A context's lifecycle is the lifecycle of the code, not of data, so no state
-diagram sits here. The states of each context's things (a pending folder, a
-trash move, a notification) are in `docs/diagrams/contexts/` once built.
+Every context also uses `kernel`. A context's things have lifecycles (a
+pending folder, a trash move, a notification), drawn in its file.
 
 ## Domain documents
 
 - [Glossary](../glossary.md)
-- [Diagram index](../diagrams/README.md) and
-  [context map](../diagrams/contexts/overview.md)
-- Public entries: `crates/attic-core/src/<context>/mod.rs` once built.
+- [Diagram index](../diagrams/README.md)
+- Public entries: `crates/attic-core/src/<context>/mod.rs`.
+- The test that enforces the boundaries: `crates/attic-core/tests/architecture.rs`.
 
 ## Consequences
 
@@ -107,8 +132,9 @@ trash move, a notification) are in `docs/diagrams/contexts/` once built.
   change touches one context.
 - Every caller's `use` line changes once. There is no compatibility path.
 - More files and a few more small functions on `inventory`'s entry.
-- Speed does not change. The `store`, `scan` and `apply` moves are measured
-  before hand-over.
+- Speed does not change: measured against 0.2.0 on 21 scenarios, typical and
+  stress, none moved by more than 3%. `benches/` names the library through
+  `attic_bench::api`, so a base ref from before the contexts still builds.
 
 ## Alternatives considered
 
@@ -122,6 +148,10 @@ trash move, a notification) are in `docs/diagrams/contexts/` once built.
   hardest thing to review.
 
 ## Open questions
+
+None left from the plan. Whether `disk` deserves its own context is a question for when it grows past one function.
+
+Original list, kept for the record:
 
 1. Is `disk` (volume capacity) part of `inventory`? Default here: yes, since
    the TUI shows it beside the totals.
