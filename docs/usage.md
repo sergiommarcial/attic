@@ -56,7 +56,7 @@ Run `attic`. The screen has two lists:
 On a narrow terminal the app keeps the path readable first. The columns beside
 it give way in order: the word "untouched", then the `rebuildable` tag, then
 the age (the `!` and the size stay). The banner and the key hints wrap instead
-of being cut off. Below about 50 columns the disk bar line is still cut.
+of being cut off, and the disk line drops its bar when it would not fit.
 
 Sizes are what the disk really allocates, not what Finder's "Get Info" adds
 up, and they follow the disk within a few seconds. A folder that keeps

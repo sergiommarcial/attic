@@ -53,7 +53,10 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
         .wrap(Wrap { trim: true }),
         banners,
     );
-    frame.render_widget(Paragraph::new(disk_line("Disk", &app.disk)), disk);
+    frame.render_widget(
+        Paragraph::new(disk_line("Disk", &app.disk, frame.area().width as usize)),
+        disk,
+    );
 
     match app.base_view() {
         View::Browse(dir) => draw_browse(frame, app, dir, home, main),
@@ -156,7 +159,10 @@ fn draw_browse(frame: &mut Frame, app: &App, dir: &Path, home: &Path, area: Rect
     ])
     .areas(area);
     if let Some(usage) = &app.browse_disk {
-        frame.render_widget(Paragraph::new(disk_line("Volume", usage)), head);
+        frame.render_widget(
+            Paragraph::new(disk_line("Volume", usage, area.width as usize)),
+            head,
+        );
     }
     let width = body.width.saturating_sub(4) as usize;
     let items: Vec<ListItem> = app
@@ -312,21 +318,31 @@ fn truncate(text: &str, room: usize) -> String {
     }
     std::iter::once('…').chain(kept.into_iter().rev()).collect()
 }
-fn disk_line(label: &str, usage: &DiskUsage) -> String {
+/// The disk usage line: label, a bar, and the numbers. The bar is left out
+/// when the whole line would not fit in `width` cells.
+fn disk_line(label: &str, usage: &DiskUsage, width: usize) -> String {
     let fraction = if usage.total == 0 {
         0.0
     } else {
         usage.used() as f64 / usage.total as f64
     };
-    let filled = (fraction * BAR_CELLS as f64).round() as usize;
-    format!(
-        "{label}  {}{}  {} used of {} ({:.0}%)",
-        "█".repeat(filled),
-        "░".repeat(BAR_CELLS - filled.min(BAR_CELLS)),
+    let numbers = format!(
+        "{} used of {} ({:.0}%)",
         human(usage.used()),
         human(usage.total),
         fraction * 100.0
-    )
+    );
+    let filled = (fraction * BAR_CELLS as f64).round() as usize;
+    let full = format!(
+        "{label}  {}{}  {numbers}",
+        "█".repeat(filled),
+        "░".repeat(BAR_CELLS - filled.min(BAR_CELLS)),
+    );
+    if full.width() <= width {
+        full
+    } else {
+        format!("{label}  {numbers}")
+    }
 }
 
 fn dialog(frame: &mut Frame, lines: Vec<Line>) {
@@ -584,6 +600,27 @@ mod tests {
         let rows: Vec<&str> = screen.lines().collect();
         assert!(rows[0].starts_with("short"), "{screen}");
         assert!(rows[1].starts_with("Disk"), "{screen}");
+    }
+
+    #[test]
+    fn the_disk_line_drops_its_bar_before_it_is_cut() {
+        let f = fixture();
+        let app = f.app();
+        let wide = render_at(&app, &f.home, 100, 30);
+        assert!(wide.contains("█") && wide.contains("(51%)"), "{wide}");
+        for width in [50, 40, 36] {
+            let screen = render_at(&app, &f.home, width, 30);
+            let disk = screen
+                .lines()
+                .find(|l| l.starts_with("Disk"))
+                .expect(&screen);
+            assert!(disk.contains("(51%)"), "cut at {width}: {disk}");
+        }
+        let bar = render_at(&app, &f.home, 60, 30);
+        assert!(
+            bar.contains("█") || bar.contains("░"),
+            "the bar stays when it fits: {bar}"
+        );
     }
 
     #[test]
