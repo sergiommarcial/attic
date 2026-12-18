@@ -136,6 +136,17 @@ are tagged `rebuildable`, and so is anything inside them. git can't tell other i
 about (a `.env`, a local database) from build output, so cleaning a whole
 repository doesn't warn about them.
 
+attic also knows the names of some folders that other tools keep in your home
+folder: Xcode's `DerivedData` and device support files, simulator data, and
+the downloads and caches of Cargo, npm, Gradle, Maven, Homebrew, CocoaPods,
+pip and uv. A suggestion that is one of them, or inside one, shows what it is
+("Xcode build output") in `attic suggest` and in the confirmation before you
+clean it, with a short hint, such as the tool's own command (`brew cleanup`).
+Most are tagged `rebuildable`; simulators are named but not tagged, because
+they hold each simulated device's apps and data. attic never runs those
+commands, and cleaning still moves things to the Trash. A tool set up to keep
+its folder somewhere else is not recognized.
+
 "Could free" is the total of the suggestions shown. Moving things to the
 Trash frees nothing until the Trash is emptied, and Time Machine's local
 snapshots can hold deleted data for a while, so the number is an estimate.
@@ -220,7 +231,8 @@ are already counted in its size.
 `kind` (`dir` or `file`), `size` (bytes), `idle_days`, `rebuildable`,
 `warnings` (`unsaved_repo`, `library_bundle`, `recently_used`) and `nested`
 (the same shape). `local_snapshots` (`count`, `oldest_days`) is there only
-when the disk holds local snapshots. A path that is not valid UTF-8 also carries
+when the disk holds local snapshots. `known` (`label`, `hint`) is there for a
+well-known folder. A path that is not valid UTF-8 also carries
 `path_bytes_hex`. `--explain` adds `score` to each item and a `skipped` list
 of the biggest candidates that were left out: `path`, `size`, `reason` and,
 when the reason points at another path, `related_path`. Reasons are

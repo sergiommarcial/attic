@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use super::known_junk::{KnownJunk, known_junk};
 use super::probe::Probe;
 use crate::inventory::{Entry, Flags, Kind};
 
@@ -52,6 +53,9 @@ pub struct Suggestion {
     pub idle_days: u64,
     /// Rebuilt by its tool when needed (build output, caches).
     pub rebuildable: bool,
+    /// What it is, when it is a well-known folder (ADR-012). Set by
+    /// [`assess`].
+    pub known: Option<KnownJunk>,
     /// See [`Warning`].
     pub warnings: Vec<Warning>,
     /// Lesser suggestions inside this one, already counted in `size`.
@@ -266,13 +270,14 @@ fn plain(e: &Entry, now: i64) -> Suggestion {
         size: e.size,
         idle_days: idle_days(e, now),
         rebuildable: e.flags.contains(Flags::CACHEDIR),
+        known: None,
         warnings: Vec::new(),
         nested: Vec::new(),
     }
 }
 
-/// Asks `probe` about one suggestion and sets its `idle_days`, warnings and
-/// `rebuildable`. [`suggest`] does this for the items it returns; nested
+/// Asks `probe` about one suggestion and sets its `idle_days`, warnings,
+/// `rebuildable` and `known`. [`suggest`] does this for the items it returns; nested
 /// ones are left plain, so call this before acting on one of them.
 pub fn assess(item: &mut Suggestion, home: &Path, now: i64, probe: &dyn Probe) {
     item.warnings.clear();
@@ -293,6 +298,8 @@ pub fn assess(item: &mut Suggestion, home: &Path, now: i64, probe: &dyn Probe) {
         a.file_name()
             .is_some_and(|n| REBUILDABLE_NAMES.iter().any(|r| n == OsStr::new(r)))
     }) || item.path.starts_with(home.join("Library/Caches"));
+    item.known = known_junk(&item.path, home);
+    item.rebuildable |= item.known.is_some_and(|k| k.rebuildable);
 }
 
 fn is_library(path: &Path, home: &Path) -> bool {

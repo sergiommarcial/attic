@@ -11,7 +11,8 @@ use attic_core::cleanup::{
 use attic_core::inventory::{DiskUsage, Entry, Kind, Store, volume_usage};
 use attic_core::kernel::{Config, Paths, Result, human};
 use attic_core::suggestions::{
-    LIST_LEN, NoProbe, Probe, Suggestion, Suggestions, Warning, assess, is_protected, suggest,
+    KnownJunk, LIST_LEN, NoProbe, Probe, Suggestion, Suggestions, Warning, assess, is_protected,
+    suggest,
 };
 use ratatui::crossterm::event::KeyCode;
 
@@ -79,6 +80,8 @@ pub enum View {
         size: u64,
         /// Why it needs a second `y`.
         warnings: Vec<Warning>,
+        /// What it is, when it is a well-known folder.
+        known: Option<KnownJunk>,
         /// The first `y` was pressed.
         second: bool,
     },
@@ -92,6 +95,8 @@ pub enum View {
         files: u64,
         /// Why it needs care (never an unsaved repository: that is refused).
         warnings: Vec<Warning>,
+        /// What it is, when it is a well-known folder.
+        known: Option<KnownJunk>,
         /// The name to type, the last part of the path.
         name: String,
         /// What has been typed.
@@ -336,6 +341,7 @@ impl App {
                 target,
                 size,
                 warnings,
+                known,
                 second,
             } => {
                 if key != KeyCode::Char('y') {
@@ -345,6 +351,7 @@ impl App {
                         target,
                         size,
                         warnings,
+                        known,
                         second: true,
                     };
                 } else {
@@ -356,6 +363,7 @@ impl App {
                 size,
                 files,
                 warnings,
+                known,
                 name,
                 mut typed,
             } => match key {
@@ -370,6 +378,7 @@ impl App {
                         size,
                         files,
                         warnings,
+                        known,
                         name,
                         typed,
                     };
@@ -381,6 +390,7 @@ impl App {
                         size,
                         files,
                         warnings,
+                        known,
                         name,
                         typed,
                     };
@@ -466,6 +476,7 @@ impl App {
                         size: row.size,
                         idle_days: row.idle_days,
                         rebuildable: row.rebuildable,
+                        known: None,
                         warnings: Vec::new(),
                         nested: Vec::new(),
                     };
@@ -475,6 +486,7 @@ impl App {
                         target: row.path,
                         size: row.size,
                         warnings: item.warnings,
+                        known: item.known,
                         second: false,
                     };
                 }
@@ -521,6 +533,7 @@ impl App {
             size: row.size,
             idle_days: row.idle_days,
             rebuildable: row.rebuildable,
+            known: None,
             warnings: Vec::new(),
             nested: Vec::new(),
         };
@@ -553,6 +566,7 @@ impl App {
             size: row.size,
             files,
             warnings: item.warnings,
+            known: item.known,
             typed: String::new(),
         };
         Ok(())
@@ -855,6 +869,29 @@ pub(crate) mod tests {
         assert_eq!(first(&app2), f2.home.join("old"));
         f2.key(&mut app2, KeyCode::Char('s'));
         assert_eq!(first(&app2), f2.home.join("fresh"));
+    }
+
+    #[test]
+    fn cleaning_a_known_folder_says_what_it_is() {
+        let mut f = fixture();
+        let crates = f.home.join(".cargo/registry");
+        fs::create_dir_all(&crates).unwrap();
+        fs::write(crates.join("big.crate"), vec![0u8; 600_000]).unwrap();
+        let home = f.home.clone();
+        full_scan(&mut f.store, &[home], &f.ctx.cfg, &mut |_| {}).unwrap();
+        let mut app = f.app();
+        assert!(app.select(&crates.join("big.crate")) || app.select(&crates));
+        f.key(&mut app, KeyCode::Char('c'));
+        match &app.view {
+            View::Confirm { known, .. } => {
+                assert_eq!(known.map(|k| k.label), Some("Cargo downloads"));
+            }
+            other => panic!("{other:?}"),
+        }
+        f.key(&mut app, KeyCode::Char('n'));
+        assert!(app.select(&f.home.join("old/a.bin")));
+        f.key(&mut app, KeyCode::Char('c'));
+        assert!(matches!(&app.view, View::Confirm { known: None, .. }));
     }
 
     #[test]

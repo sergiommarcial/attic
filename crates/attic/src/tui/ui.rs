@@ -76,6 +76,7 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
             target,
             size,
             warnings,
+            known,
             second,
         } => {
             let mut lines = vec![
@@ -84,6 +85,7 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
                 Line::from(display_path(target, home)),
                 Line::from(human(*size)),
             ];
+            lines.extend(known_lines(known));
             for w in warnings {
                 lines.push(Line::styled(format!("! {}", warning_text(*w)), bold));
             }
@@ -100,6 +102,7 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
             size,
             files,
             warnings,
+            known,
             name,
             typed,
         } => {
@@ -109,6 +112,7 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
                 Line::from(display_path(target, home)),
                 Line::from(format!("{} in {files} files", human(*size))),
             ];
+            lines.extend(known_lines(known));
             for w in warnings {
                 lines.push(Line::styled(format!("! {}", warning_text(*w)), bold));
             }
@@ -129,6 +133,14 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
         }
         _ => {}
     }
+}
+
+/// What a well-known folder is, and what to know before cleaning it.
+fn known_lines(known: &Option<attic_core::suggestions::KnownJunk>) -> Vec<Line<'static>> {
+    known
+        .iter()
+        .flat_map(|k| [Line::from(k.label), Line::from(k.hint)])
+        .collect()
 }
 
 /// The screen while a delete for good runs: where it is, and how to stop it.
@@ -463,6 +475,7 @@ mod tests {
             size: 601_000,
             files: 2,
             warnings: Vec::new(),
+            known: None,
             name: "old".into(),
             typed: "ol".into(),
         };
@@ -734,6 +747,39 @@ mod tests {
             "{screen}"
         );
         assert!(screen.contains("q quit"), "keys stay visible: {screen}");
+    }
+
+    #[test]
+    fn the_dialogs_say_what_a_known_folder_is() {
+        let f = fixture();
+        let known = attic_core::suggestions::known_junk(
+            &f.home.join("Library/Developer/Xcode/DerivedData"),
+            &f.home,
+        );
+        assert!(known.is_some());
+        let mut app = f.app();
+        app.view = crate::tui::app::View::Confirm {
+            target: f.home.join("Library/Developer/Xcode/DerivedData"),
+            size: 9_000_000_000,
+            warnings: Vec::new(),
+            known,
+            second: false,
+        };
+        let screen = render(&app, &f.home);
+        assert!(screen.contains("Xcode build output"), "{screen}");
+        assert!(screen.contains("Xcode builds it again."), "{screen}");
+        app.view = crate::tui::app::View::ConfirmDelete {
+            target: f.home.join("Library/Developer/Xcode/DerivedData"),
+            size: 9_000_000_000,
+            files: 10,
+            warnings: Vec::new(),
+            known,
+            name: "DerivedData".into(),
+            typed: String::new(),
+        };
+        let screen = render(&app, &f.home);
+        assert!(screen.contains("Xcode build output"), "{screen}");
+        assert!(screen.contains("Delete for good?"), "{screen}");
     }
 
     #[test]
