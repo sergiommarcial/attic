@@ -101,6 +101,7 @@ progress.
 |---|---|
 | `attic` | The terminal app. |
 | `attic status` | Whether the service runs, when the last full scan finished, and which folders could not be read. |
+| `attic suggest` | Prints what attic suggests cleaning, without the terminal app. `--json` for scripts, `--explain` for the rank scores, `--limit N`. See [Scripting](#scripting). |
 | `attic scan` | A full scan in the foreground, for use without the service (it refuses while the service runs). |
 | `attic install` / `attic uninstall` | Start the service at login, or stop and remove it. |
 | `attic daemon` | The service itself; launchd runs it. |
@@ -188,6 +189,35 @@ what you delete is removed, never followed.
 
 A very large folder can take a while, and the screen waits until it is done:
 there is no progress and no cancel.
+
+## Scripting
+
+`attic suggest` prints the same list the app shows under "Could free", read
+from the database the service keeps, so it answers at once and never writes
+to it. It checks git and Spotlight for the items it lists, like the app.
+
+```sh
+attic suggest                 # one line per item: size, idle time, path, tags
+attic suggest --explain       # adds each item's rank score
+attic suggest --limit 5 --json | jq '.items[].path'
+```
+
+Text lines end with the tags the app shows: `!unsaved-repo`,
+`!library-bundle`, `!recently-used` and `rebuildable`. Items listed under
+another one (indented) are already counted in its size.
+
+`--json` prints one document: `total` (bytes) and `items`, each with `path`,
+`kind` (`dir` or `file`), `size` (bytes), `idle_days`, `rebuildable`,
+`warnings` (`unsaved_repo`, `library_bundle`, `recently_used`) and `nested`
+(the same shape). A path that is not valid UTF-8 also carries
+`path_bytes_hex`. `--explain` adds `score`.
+
+> [!NOTE]
+> The JSON format may gain fields in any release, and a field is renamed or
+> removed only with a note in the release notes, until 1.0.
+
+It exits 1, and says so on stderr, when no scan has finished yet (see
+`attic status`). Nothing to suggest is not an error.
 
 ## Notifications
 

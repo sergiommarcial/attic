@@ -58,6 +58,16 @@ pub struct Suggestion {
     pub nested: Vec<Suggestion>,
 }
 
+impl Suggestion {
+    /// The rank score: size weighted by how long since it was last used,
+    /// `size * (1 + idle_days / 30)`. [`suggest`] ranks by it before the
+    /// probe refines `idle_days`, so a probed item's score can be higher
+    /// than the one it was ranked by.
+    pub fn score(&self) -> f64 {
+        score(self.size, self.idle_days)
+    }
+}
+
 /// The suggestions, best first, and what they would free together.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Suggestions {

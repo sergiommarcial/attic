@@ -260,3 +260,16 @@ fn assess_warns_about_a_nested_item() {
     attic_core::suggestions::assess(&mut nested, Path::new("/h"), NOW, &probe);
     assert_eq!(nested.warnings, [Warning::UnsavedRepo]);
 }
+
+#[test]
+fn the_score_is_size_weighted_by_idle_time() {
+    let s = suggest(
+        &[file("/h/a.bin", 10 * GB, 60)],
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        5,
+    );
+    assert_eq!(s.items[0].score(), 10.0 * GB as f64 * 3.0);
+}
