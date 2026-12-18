@@ -5,6 +5,9 @@ mod picking;
 mod probe;
 mod system_probe;
 
-pub use picking::{LIST_LEN, Suggestion, Suggestions, Warning, assess, is_protected, suggest};
+pub use picking::{
+    LIST_LEN, MAX_NESTED, SkipReason, Skipped, Suggestion, Suggestions, Warning, assess,
+    is_protected, suggest, suggest_explained,
+};
 pub use probe::{CachedProbe, FakeProbe, NoProbe, Probe};
 pub use system_probe::SystemProbe;

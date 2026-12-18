@@ -53,9 +53,25 @@ Run `attic`. The screen has two lists:
 | `u` | List the folders attic could not read. |
 | `q` | Quit. |
 
+On a narrow terminal the app keeps the path readable first. The columns beside
+it give way in order: the word "untouched", then the `rebuildable` tag, then
+the age (the `!` and the size stay). The banner and the key hints wrap instead
+of being cut off, and the disk line drops its bar when it would not fit.
+
 Sizes are what the disk really allocates, not what Finder's "Get Info" adds
 up, and they follow the disk within a few seconds. A folder that keeps
 changing, such as a build in progress, can trail by up to a minute.
+
+## Listing from a script
+
+`attic suggest` prints the list without opening the app: one line per
+item, with its size, how long since you used it, its path and the same tags
+the app shows. Add `--json` to feed another program, `--explain` to see the
+score each item was ranked by and why the biggest other candidates were
+left out (a folder that is mostly one big file defers to it, for example), and
+`--limit 5` for fewer items. It only reads
+the database, so it is safe to run from a cron job or a shell prompt. The
+README's Scripting section lists the JSON fields.
 
 ## Cleaning with the Trash
 
