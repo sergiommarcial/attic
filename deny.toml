@@ -3,6 +3,9 @@ targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
 
 [licenses]
 # Anything outside this list is a decision for the owner, not an edit here.
+# An allowed license that no dependency uses today is not a warning: the list
+# is the policy, not an inventory.
+unused-allowed-license = "allow"
 allow = [
     "MIT",
     "Apache-2.0",
