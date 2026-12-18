@@ -1,11 +1,12 @@
 //! The terminal app's state and what each key does, kept apart from
 //! drawing so it can be tested without a terminal.
 
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use attic_core::cleanup::{
-    DeleteOutcome, Refusal, Scope, TrashOutcome, Trasher, delete_permanently, move_to_trash,
-    refusal,
+    DeleteOutcome, Ledger, Refusal, Scope, TrashOutcome, Trasher, delete_permanently,
+    move_to_trash, refusal,
 };
 use attic_core::inventory::{DiskUsage, Entry, Kind, Store, volume_usage};
 use attic_core::kernel::{Config, Paths, Result, human};
@@ -49,6 +50,18 @@ pub struct Deps<'a> {
     pub trasher: &'a dyn Trasher,
     /// Answers last-used and git questions.
     pub probe: &'a dyn Probe,
+    /// Told how a long delete for good is going; returns `Break` to stop it.
+    pub watch: &'a mut dyn FnMut(&DeleteStatus) -> ControlFlow<()>,
+}
+
+/// How far a delete for good has got, for whoever shows it.
+pub struct DeleteStatus<'a> {
+    /// The path being deleted, as the screen shows it.
+    pub shown: &'a str,
+    /// The files removed so far.
+    pub files: u64,
+    /// The files the store said it held, so the total is only an estimate.
+    pub of: u64,
 }
 
 /// The screen being shown.
@@ -550,18 +563,40 @@ impl App {
             home: &ctx.paths.home,
             roots: &ctx.roots,
         };
-        let ledger = ctx.paths.logs.join(DELETIONS_LOG);
-        let message =
-            match delete_permanently(deps.store, target, &scope, warnings, &ledger, ctx.now) {
-                Ok(DeleteOutcome::Deleted { bytes, files }) => format!(
-                    "Deleted for good: {shown} ({}, {files} files). It cannot be undone.",
-                    human(bytes)
-                ),
-                Ok(DeleteOutcome::AlreadyGone { .. }) => {
-                    format!("{shown} was already gone; removed from the list.")
-                }
-                Err(e) => format!("Could not delete {shown}: {e}"),
-            };
+        let ledger_path = ctx.paths.logs.join(DELETIONS_LOG);
+        let ledger = Ledger {
+            path: &ledger_path,
+            now: ctx.now,
+        };
+        let of = deps.store.get(target)?.map_or(0, |e| e.files);
+        let watch = &mut *deps.watch;
+        let message = match delete_permanently(
+            deps.store,
+            target,
+            &scope,
+            warnings,
+            ledger,
+            &ctx.cfg,
+            &mut |p| {
+                watch(&DeleteStatus {
+                    shown: &shown,
+                    files: p.files,
+                    of,
+                })
+            },
+        ) {
+            Ok(DeleteOutcome::Deleted { bytes, files }) => format!(
+                "Deleted for good: {shown} ({}, {files} files). It cannot be undone.",
+                human(bytes)
+            ),
+            Ok(DeleteOutcome::Stopped { removed, of }) => format!(
+                "Stopped: {removed} of {of} files in {shown} were deleted for good; the rest is still there."
+            ),
+            Ok(DeleteOutcome::AlreadyGone { .. }) => {
+                format!("{shown} was already gone; removed from the list.")
+            }
+            Err(e) => format!("Could not delete {shown}: {e}"),
+        };
         self.view = View::Message(message);
         self.reload(deps.store, ctx, deps.probe)
     }
@@ -658,6 +693,8 @@ pub(crate) mod tests {
     use std::time::{Duration, SystemTime};
 
     use attic_core::cleanup::RecordingTrasher;
+    use std::ops::ControlFlow;
+
     use attic_core::inventory::{DiskUsage, Store, full_scan};
     use attic_core::kernel::{Config, Paths, now};
     use attic_core::suggestions::FakeProbe;
@@ -732,12 +769,33 @@ pub(crate) mod tests {
         }
 
         fn key(&mut self, app: &mut App, key: KeyCode) -> Flow {
+            self.key_with(app, key, &mut |_| ControlFlow::Continue(()))
+        }
+
+        fn key_with(
+            &mut self,
+            app: &mut App,
+            key: KeyCode,
+            watch: &mut dyn FnMut(&DeleteStatus) -> ControlFlow<()>,
+        ) -> Flow {
             let mut deps = Deps {
                 store: &mut self.store,
                 trasher: &self.trasher,
                 probe: &self.probe,
+                watch,
             };
             app.on_key(key, &self.ctx, &mut deps).unwrap()
+        }
+
+        /// `files` small files under `home/old/bulk`, scanned into the store.
+        fn add_bulk(&mut self, files: usize) {
+            let dir = self.home.join("old/bulk");
+            fs::create_dir_all(&dir).unwrap();
+            for i in 0..files {
+                fs::write(dir.join(format!("f{i}.txt")), "x").unwrap();
+            }
+            let home = self.home.clone();
+            full_scan(&mut self.store, &[home], &self.ctx.cfg, &mut |_| {}).unwrap();
         }
     }
 
@@ -988,6 +1046,61 @@ pub(crate) mod tests {
         assert!(f.store.get(&f.home.join("old")).unwrap().is_none());
         let ledger = fs::read_to_string(f.ctx.paths.logs.join("deletions.log")).unwrap();
         assert!(ledger.contains("\tdelete\t"), "{ledger}");
+    }
+
+    #[test]
+    fn a_long_delete_reports_its_progress_and_can_be_stopped() {
+        let mut f = fixture();
+        f.ctx.cfg.allow_permanent_delete = true;
+        f.add_bulk(200);
+        let mut app = f.app();
+        assert!(app.select(&f.home.join("old")));
+        f.key(&mut app, KeyCode::Char('D'));
+        type_text(&mut f, &mut app, "old");
+        let mut seen = Vec::new();
+        f.key_with(&mut app, KeyCode::Enter, &mut |s| {
+            seen.push((s.shown.to_string(), s.files, s.of));
+            ControlFlow::Break(())
+        });
+        assert_eq!(seen.len(), 1, "stopped at the first report: {seen:?}");
+        assert_eq!(seen[0].0, "~/old");
+        assert!(seen[0].2 >= 200, "the total is known up front: {seen:?}");
+        let View::Message(text) = &app.view else {
+            panic!("{:?}", app.view)
+        };
+        assert!(text.starts_with("Stopped: "), "{text}");
+        assert!(text.contains("the rest is still there"), "{text}");
+        assert!(f.home.join("old").exists());
+        let ledger = fs::read_to_string(f.ctx.paths.logs.join("deletions.log")).unwrap();
+        assert!(ledger.contains("\tstopped\t"), "{ledger}");
+        // The list was reloaded from a store that matches the disk.
+        let remaining = f.store.get(&f.home.join("old")).unwrap().unwrap();
+        assert!(remaining.files < seen[0].2, "{remaining:?}");
+    }
+
+    #[test]
+    fn a_long_delete_that_is_not_stopped_reports_up_to_the_end() {
+        let mut f = fixture();
+        f.ctx.cfg.allow_permanent_delete = true;
+        f.add_bulk(200);
+        let mut app = f.app();
+        assert!(app.select(&f.home.join("old")));
+        f.key(&mut app, KeyCode::Char('D'));
+        type_text(&mut f, &mut app, "old");
+        let mut files = Vec::new();
+        f.key_with(&mut app, KeyCode::Enter, &mut |s| {
+            files.push(s.files);
+            ControlFlow::Continue(())
+        });
+        assert!(
+            files.len() >= 2 && files.windows(2).all(|w| w[0] < w[1]),
+            "{files:?}"
+        );
+        let View::Message(text) = &app.view else {
+            panic!("{:?}", app.view)
+        };
+        assert!(text.starts_with("Deleted for good:"), "{text}");
+        assert!(!f.home.join("old").exists());
     }
 
     #[test]

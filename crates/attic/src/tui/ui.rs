@@ -127,6 +127,27 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
     }
 }
 
+/// The screen while a delete for good runs: where it is, and how to stop it.
+/// It replaces the whole screen, since the app is not free to draw its own.
+pub fn draw_deleting(frame: &mut Frame, status: &super::app::DeleteStatus) {
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    dialog(
+        frame,
+        vec![
+            Line::styled("Deleting for good…", bold),
+            Line::from(""),
+            Line::from(status.shown.to_string()),
+            Line::from(format!(
+                "{} of about {} files",
+                status.files,
+                status.of.max(status.files)
+            )),
+            Line::from(""),
+            Line::from("Esc stops. What is already deleted stays deleted."),
+        ],
+    );
+}
+
 fn draw_overview(frame: &mut Frame, app: &App, home: &Path, area: Rect) {
     let [top, bottom] =
         Layout::vertical([Constraint::Percentage(45), Constraint::Fill(1)]).areas(area);
@@ -600,6 +621,36 @@ mod tests {
         let rows: Vec<&str> = screen.lines().collect();
         assert!(rows[0].starts_with("short"), "{screen}");
         assert!(rows[1].starts_with("Disk"), "{screen}");
+    }
+
+    #[test]
+    fn the_delete_screen_shows_the_path_the_counts_and_how_to_stop() {
+        use crate::tui::app::DeleteStatus;
+        for width in [100, 50] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 12)).unwrap();
+            let status = DeleteStatus {
+                shown: "~/projects/client-work/build",
+                files: 1_200,
+                of: 40_000,
+            };
+            terminal.draw(|f| draw_deleting(f, &status)).unwrap();
+            let buffer = terminal.backend().buffer().clone();
+            let mut screen = String::new();
+            for y in 0..buffer.area.height {
+                for x in 0..buffer.area.width {
+                    screen.push_str(buffer[(x, y)].symbol());
+                }
+                screen.push('\n');
+            }
+            let flat: String = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+            for part in [
+                "Deleting for good",
+                "1200 of about 40000 files",
+                "Esc stops",
+            ] {
+                assert!(flat.contains(part), "{part} missing at {width}: {screen}");
+            }
+        }
     }
 
     #[test]
