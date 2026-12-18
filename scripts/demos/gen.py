@@ -8,7 +8,12 @@ usage: gen.py OUTDIR [SCENE FRAME]   (SCENE FRAME writes one static frame)
 """
 import copy
 import sys
-from xml.sax.saxutils import escape
+
+
+def escape(text):
+    """Text for an SVG text node or attribute value: `&`, `<` and `>`."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
 
 COLS, ROWS = 106, 22
 CW, LH, FS = 7.2, 17.0, 12
