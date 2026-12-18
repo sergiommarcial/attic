@@ -2,14 +2,18 @@
 //! `git` for unsaved work.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
-use super::probe::Probe;
+use super::probe::{LocalSnapshots, Probe};
 
 /// How deep below a suggestion to look for git repositories.
 const REPO_SEARCH_DEPTH: usize = 3;
 
-/// Asks Spotlight (`mdls`) and `git`.
+/// How long `tmutil` may take before the answer is "none" (ADR-011).
+const TMUTIL_LIMIT: Duration = Duration::from_secs(3);
+
+/// Asks Spotlight (`mdls`), `git` and `tmutil`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemProbe;
 
@@ -32,6 +36,78 @@ impl Probe for SystemProbe {
         repos.iter().any(|repo| unsaved(repo))
             || enclosing_repo(path).is_some_and(|repo| path_unsaved(repo, path))
     }
+
+    fn local_snapshots(&self) -> Option<LocalSnapshots> {
+        let out = run_limited(
+            Command::new("tmutil").args(["listlocalsnapshotdates", "/"]),
+            TMUTIL_LIMIT,
+        )?;
+        parse_snapshot_dates(&out)
+    }
+}
+
+/// Runs `cmd` and returns its standard output, or `None` when it cannot
+/// start, fails, or takes longer than `limit` (it is killed then).
+fn run_limited(cmd: &mut Command, limit: Duration) -> Option<String> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait().ok()? {
+            Some(status) if status.success() => break,
+            Some(_) => return None,
+            None if start.elapsed() >= limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            None => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut text).ok()?;
+    Some(text)
+}
+
+/// Reads `tmutil listlocalsnapshotdates` output: a header line, then one
+/// `YYYY-MM-DD-HHMMSS` local time per line. Lines in any other shape are
+/// ignored, so a changed format reads as no snapshots rather than a wrong
+/// count.
+fn parse_snapshot_dates(text: &str) -> Option<LocalSnapshots> {
+    let times: Vec<i64> = text.lines().filter_map(snapshot_time).collect();
+    Some(LocalSnapshots {
+        count: times.len(),
+        oldest: *times.iter().min()?,
+    })
+}
+
+fn snapshot_time(line: &str) -> Option<i64> {
+    let b = line.trim().as_bytes();
+    let digits = |from: usize, len: usize| -> Option<i32> {
+        let part = b.get(from..from + len)?;
+        part.iter()
+            .all(u8::is_ascii_digit)
+            .then(|| std::str::from_utf8(part).ok()?.parse().ok())?
+    };
+    if b.len() != 17 || b[4] != b'-' || b[7] != b'-' || b[10] != b'-' {
+        return None;
+    }
+    // SAFETY: an all-zero `tm` is valid; `mktime` fills in the rest.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    tm.tm_year = digits(0, 4)? - 1900;
+    tm.tm_mon = digits(5, 2)? - 1;
+    tm.tm_mday = digits(8, 2)?;
+    tm.tm_hour = digits(11, 2)?;
+    tm.tm_min = digits(13, 2)?;
+    tm.tm_sec = digits(15, 2)?;
+    tm.tm_isdst = -1;
+    // SAFETY: `tm` is a valid, initialised struct.
+    let t = unsafe { libc::mktime(&mut tm) };
+    (t != -1).then_some(t)
 }
 
 fn find_repos(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
@@ -148,6 +224,59 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TMUTIL_TWO: &str = "Snapshot dates for disk /:\n2026-12-18-090000\n2026-12-20-120000\n";
+
+    #[test]
+    fn snapshot_dates_give_a_count_and_the_oldest() {
+        let found = parse_snapshot_dates(TMUTIL_TWO).unwrap();
+        assert_eq!(found.count, 2);
+        let first = snapshot_time("2026-12-18-090000").unwrap();
+        let second = snapshot_time("2026-12-20-120000").unwrap();
+        assert_eq!(found.oldest, first);
+        assert_eq!(second - first, 2 * 86_400 + 3 * 3_600);
+    }
+
+    #[test]
+    fn snapshot_dates_order_does_not_matter() {
+        let text = "Snapshot dates for disk /:\n2026-12-20-120000\n2026-12-18-090000\n";
+        assert_eq!(
+            parse_snapshot_dates(text).unwrap().oldest,
+            snapshot_time("2026-12-18-090000").unwrap()
+        );
+    }
+
+    #[test]
+    fn no_snapshots_or_a_format_we_do_not_know_read_as_none() {
+        assert_eq!(parse_snapshot_dates("Snapshot dates for disk /:\n"), None);
+        assert_eq!(parse_snapshot_dates(""), None);
+        let other = "Snapshot dates for disk /:\ncom.apple.TimeMachine.2026-12-18-090000.local\n";
+        assert_eq!(parse_snapshot_dates(other), None);
+        assert_eq!(snapshot_time("2026-12-18-09000x"), None);
+        assert_eq!(snapshot_time("2026-12-18 090000"), None);
+        assert_eq!(snapshot_time("2026-12-18-0900000"), None);
+    }
+
+    #[test]
+    fn a_command_that_hangs_is_killed_after_the_limit() {
+        let start = Instant::now();
+        let out = run_limited(Command::new("sleep").arg("30"), Duration::from_millis(200));
+        assert_eq!(out, None);
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_command_that_fails_or_is_missing_gives_none() {
+        assert_eq!(run_limited(&mut Command::new("false"), TMUTIL_LIMIT), None);
+        assert_eq!(
+            run_limited(&mut Command::new("/no/such/attic/tool"), TMUTIL_LIMIT),
+            None
+        );
+        assert_eq!(
+            run_limited(Command::new("echo").arg("hi"), TMUTIL_LIMIT).as_deref(),
+            Some("hi\n")
+        );
+    }
     use std::path::Path;
     use std::process::Command;
 

@@ -35,3 +35,10 @@ stateDiagram-v2
 
 The service uses `NoProbe`. The app draws a first frame without probes, then
 asks a `CachedProbe` (5 minutes).
+
+The probe also answers one question about the whole disk rather than a pick:
+`local_snapshots` ([ADR-011](../../adr/ADR-011-local-snapshot-notice.md)). It
+runs `tmutil listlocalsnapshotdates /` with a 3 second limit and says how many
+snapshots exist and when the oldest was taken, or nothing. The app shows it in
+the footer and `attic suggest` after "Could free". The sequence and states are
+in the ADR.

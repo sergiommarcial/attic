@@ -12,3 +12,4 @@
 | [ADR-008](ADR-008-unified-logging.md) | The service also writes to macOS unified logging through `syslog(3)`, without folder names | Accepted |
 | [ADR-009](ADR-009-log-levels-from-the-config.md) | `log_level` in the config picks how much the service logs, applied on reload | Accepted |
 | [ADR-010](ADR-010-permanent-delete.md) | `D` deletes for good behind a config switch, a typed name, refusals and a ledger | Accepted |
+| [ADR-011](ADR-011-local-snapshot-notice.md) | The app and `attic suggest` say when local Time Machine snapshots may hold deleted space; attic never thins them | Accepted |

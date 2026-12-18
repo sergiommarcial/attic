@@ -15,6 +15,7 @@ Add a line when you add a concept.
 | pending folder | A changed folder not yet rescanned. | watching |
 | quiet | A pending folder nothing touched for 5 seconds; it comes due. | watching |
 | candidate | An entry big enough to be worth suggesting, before picking. | suggestions |
+| local snapshot | An APFS snapshot of the disk (Time Machine's or macOS's own). Deleted files keep their space until the snapshots holding them are thinned, so attic says how many exist and how old the oldest is, and never thins one. | suggestions |
 | probe | A check of recent use (Spotlight date, git state) run on a pick only. | suggestions |
 | suggestion | A picked candidate, with its score and any warning. | suggestions |
 | pick | A candidate chosen for the list, after deferring to children and skipping nested ones. | suggestions |

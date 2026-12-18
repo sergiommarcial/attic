@@ -82,7 +82,10 @@ Finder, so **Put Back** works, and it disappears from the list.
 > [!NOTE]
 > Moving to the Trash frees no space until you empty the Trash. The number
 > next to "Could free" is an estimate for that reason, and Time Machine's
-> local snapshots can keep deleted data for a while too.
+> local snapshots can keep deleted data for a while too. When the disk holds
+> some, a line under the number says how many and how old the oldest is. It
+> comes from `tmutil` and gives no size. attic never thins them: that deletes
+> backup points.
 
 attic never moves your home folder, a scan root or a standard home folder
 such as `~/Documents` whole. Open it with `Enter` and clean what is inside.
