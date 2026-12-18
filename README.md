@@ -132,7 +132,7 @@ unpushed work (on any branch, or changes inside the folder when it sits in a
 repository), a macOS library (Photos, Mail, Messages), or something used in
 the last week. Cleaning one of those asks twice. Build output and caches that their
 tools rebuild (`target/` folders, `node_modules`, `.venv`, `~/Library/Caches`)
-are tagged `rebuildable`. git can't tell other ignored files you may care
+are tagged `rebuildable`, and so is anything inside them. git can't tell other ignored files you may care
 about (a `.env`, a local database) from build output, so cleaning a whole
 repository doesn't warn about them.
 
@@ -202,9 +202,10 @@ attic suggest --explain       # adds each item's rank score, and what was left o
 attic suggest --limit 5 --json | jq '.items[].path'
 ```
 
-Text lines end with the tags the app shows: `!unsaved-repo`,
-`!library-bundle`, `!recently-used` and `rebuildable`. Items listed under
-another one (indented) are already counted in its size.
+A `!` before the path marks anything that carries a warning, and the line
+ends with the tags the app shows: `!unsaved-repo`, `!library-bundle`,
+`!recently-used` and `rebuildable`. Items listed under another one (indented)
+are already counted in its size.
 
 `--json` prints one document: `total` (bytes) and `items`, each with `path`,
 `kind` (`dir` or `file`), `size` (bytes), `idle_days`, `rebuildable`,

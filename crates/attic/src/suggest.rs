@@ -31,6 +31,17 @@ pub struct Options {
     pub limit: usize,
 }
 
+impl Options {
+    /// The options for the command line's `--json`, `--explain` and `--limit`.
+    pub fn from_flags(json: bool, explain: bool, limit: usize) -> Options {
+        Options {
+            format: if json { Format::Json } else { Format::Text },
+            explain,
+            limit,
+        }
+    }
+}
+
 /// Prints the suggestions found in the database, never writing to it.
 ///
 /// # Errors
@@ -178,8 +189,9 @@ fn text_line(
     } else {
         format!("  {}", tags.join(" "))
     };
+    let mark = if s.warnings.is_empty() { ' ' } else { '!' };
     out.push_str(&format!(
-        "{indent}{:>8}  {:>9}  {}{tags}\n",
+        "{indent}{:>8}  {:>9}  {mark} {}{tags}\n",
         human(s.size),
         age(s.idle_days),
         display_path(&s.path, home),
@@ -306,6 +318,14 @@ mod tests {
     }
 
     #[test]
+    fn flags_become_options() {
+        let o = Options::from_flags(true, false, 7);
+        assert_eq!((o.format, o.explain, o.limit), (Format::Json, false, 7));
+        let o = Options::from_flags(false, true, 20);
+        assert_eq!((o.format, o.explain, o.limit), (Format::Text, true, 20));
+    }
+
+    #[test]
     fn text_lists_the_biggest_first_and_ends_with_the_total() {
         let f = fixture();
         let out = render(&f, opts(Format::Text));
@@ -354,6 +374,12 @@ mod tests {
         assert_eq!(top["nested"][0]["path"], "/h/repo/target");
         assert_eq!(top["nested"][0]["size"], 400);
         let line = text(&found, &[], std::path::Path::new("/h"), false);
+        // The `!` has its own column before the path, so a long path that
+        // wraps on a narrow terminal cannot push the warning out of sight.
+        let first = line.lines().next().unwrap();
+        assert!(first.contains("  ! ~/repo  "), "{first}");
+        let nested = line.lines().nth(1).unwrap();
+        assert!(!nested.contains('!'), "{nested}");
         assert!(
             line.contains("!unsaved-repo !library-bundle rebuildable"),
             "{line}"

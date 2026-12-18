@@ -29,6 +29,15 @@ class CompareTest(unittest.TestCase):
             (source / "crates/attic-core/src/kernel/mod.rs").write_text("")
             self.assertFalse(compare.has_flat_layout(source))
 
+    def test_every_program_has_a_source_file_and_an_answer_rule(self):
+        bins = compare.ROOT / "benches" / "src" / "bin"
+        for program in compare.PROGRAMS:
+            self.assertTrue((bins / f"{program}.rs").is_file(), program)
+            self.assertIn(program, compare.SAME_ANSWER)
+        self.assertEqual(
+            sorted(compare.PROGRAMS), sorted(p.stem for p in bins.glob("*.rs"))
+        )
+
     def test_a_run_line_is_parsed(self):
         self.assertEqual(compare.parse_run("146000 158.20 1240.50"), ("146000", 158.2, 1240.5))
 
