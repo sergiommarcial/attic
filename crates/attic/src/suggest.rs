@@ -5,7 +5,9 @@ use std::os::unix::ffi::OsStrExt;
 
 use attic_core::inventory::{Kind, Store};
 use attic_core::kernel::{AtticError, Config, Paths, Result, age, human, load_config, roots};
-use attic_core::suggestions::{Probe, Suggestion, Suggestions, Warning, suggest};
+use attic_core::suggestions::{
+    Probe, SkipReason, Skipped, Suggestion, Suggestions, Warning, suggest, suggest_explained,
+};
 use serde_json::{Value, json};
 
 use crate::tui::ui::display_path;
@@ -23,7 +25,7 @@ pub enum Format {
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
     pub format: Format,
-    /// Add each item's rank score and how it relates to the others.
+    /// Add each item's rank score, and list the big candidates left out and why.
     pub explain: bool,
     /// The most top-level items to list.
     pub limit: usize,
@@ -71,10 +73,17 @@ fn print(
     }
     let roots = roots(cfg, &paths.home);
     let candidates = store.candidates(cfg.min_file_size)?;
-    let found = suggest(&candidates, &paths.home, &roots, now, probe, opts.limit);
+    let (found, skipped) = if opts.explain {
+        suggest_explained(&candidates, &paths.home, &roots, now, probe, opts.limit)
+    } else {
+        (
+            suggest(&candidates, &paths.home, &roots, now, probe, opts.limit),
+            Vec::new(),
+        )
+    };
     let text = match opts.format {
-        Format::Text => text(&found, &paths.home, opts.explain),
-        Format::Json => format!("{}\n", json_document(&found, opts.explain)),
+        Format::Text => text(&found, &skipped, &paths.home, opts.explain),
+        Format::Json => format!("{}\n", json_document(&found, &skipped, opts.explain)),
     };
     match out.write_all(text.as_bytes()) {
         // `attic suggest | head` closes the pipe early; that is not a failure.
@@ -83,11 +92,13 @@ fn print(
     }
 }
 
-fn text(found: &Suggestions, home: &std::path::Path, explain: bool) -> String {
-    if found.items.is_empty() {
-        return "Nothing to suggest.\n".into();
-    }
+fn text(found: &Suggestions, skipped: &[Skipped], home: &std::path::Path, explain: bool) -> String {
     let mut out = String::new();
+    if found.items.is_empty() {
+        out.push_str("Nothing to suggest.\n");
+        skipped_lines(&mut out, skipped, home);
+        return out;
+    }
     for item in &found.items {
         text_line(&mut out, item, home, 0, explain);
         for nested in &item.nested {
@@ -95,7 +106,55 @@ fn text(found: &Suggestions, home: &std::path::Path, explain: bool) -> String {
         }
     }
     out.push_str(&format!("Could free {}\n", human(found.total)));
+    skipped_lines(&mut out, skipped, home);
     out
+}
+
+/// How many left-out candidates `--explain` lists, biggest first.
+const SKIPPED_SHOWN: usize = 10;
+
+fn skipped_lines(out: &mut String, skipped: &[Skipped], home: &std::path::Path) {
+    if skipped.is_empty() {
+        return;
+    }
+    out.push_str("\nNot suggested:\n");
+    for k in skipped.iter().take(SKIPPED_SHOWN) {
+        out.push_str(&format!(
+            "{:>8}  {}  {}\n",
+            human(k.size),
+            display_path(&k.path, home),
+            reason_text(&k.reason, home),
+        ));
+    }
+    if skipped.len() > SKIPPED_SHOWN {
+        out.push_str(&format!(
+            "  and {} smaller\n",
+            skipped.len() - SKIPPED_SHOWN
+        ));
+    }
+}
+
+fn reason_text(reason: &SkipReason, home: &std::path::Path) -> String {
+    match reason {
+        SkipReason::Unreadable => "could not be read, so its size is not trusted".into(),
+        SkipReason::Protected => {
+            "a scan root or standard home folder, never suggested whole".into()
+        }
+        SkipReason::DefersToChild(c) => {
+            format!("most of it is {}, suggested instead", display_path(c, home))
+        }
+        SkipReason::UsedRecentlyAndHoldsOlder => {
+            "used this week; older things inside it are suggested instead".into()
+        }
+        SkipReason::ContainsPick(p) => {
+            format!("holds a better pick, {}", display_path(p, home))
+        }
+        SkipReason::NestedFull(p) => format!(
+            "inside {}, which lists enough already",
+            display_path(p, home)
+        ),
+        SkipReason::BeyondLimit => "ranked below the last item the list has room for".into(),
+    }
 }
 
 fn text_line(
@@ -147,11 +206,36 @@ fn warning_name(w: Warning) -> &'static str {
     }
 }
 
-fn json_document(found: &Suggestions, explain: bool) -> Value {
-    json!({
+fn json_document(found: &Suggestions, skipped: &[Skipped], explain: bool) -> Value {
+    let mut doc = json!({
         "total": found.total,
         "items": found.items.iter().map(|s| json_item(s, explain)).collect::<Vec<_>>(),
-    })
+    });
+    if explain {
+        doc["skipped"] = skipped.iter().map(json_skipped).collect();
+    }
+    doc
+}
+
+fn json_skipped(k: &Skipped) -> Value {
+    let (reason, other) = match &k.reason {
+        SkipReason::Unreadable => ("unreadable", None),
+        SkipReason::Protected => ("protected", None),
+        SkipReason::DefersToChild(p) => ("defers_to_child", Some(p)),
+        SkipReason::UsedRecentlyAndHoldsOlder => ("used_recently_and_holds_older", None),
+        SkipReason::ContainsPick(p) => ("contains_pick", Some(p)),
+        SkipReason::NestedFull(p) => ("nested_full", Some(p)),
+        SkipReason::BeyondLimit => ("beyond_limit", None),
+    };
+    let mut item = json!({
+        "path": k.path.to_string_lossy(),
+        "size": k.size,
+        "reason": reason,
+    });
+    if let Some(p) = other {
+        item["related_path"] = json!(p.to_string_lossy());
+    }
+    item
 }
 
 fn json_item(s: &Suggestion, explain: bool) -> Value {
@@ -262,14 +346,14 @@ mod tests {
             total: 1_000,
             items: vec![parent],
         };
-        let doc = json_document(&found, false);
+        let doc = json_document(&found, &[], false);
         assert_eq!(doc["total"], 1_000);
         let top = &doc["items"][0];
         assert_eq!(top["warnings"], json!(["unsaved_repo", "library_bundle"]));
         assert_eq!(top["rebuildable"], true);
         assert_eq!(top["nested"][0]["path"], "/h/repo/target");
         assert_eq!(top["nested"][0]["size"], 400);
-        let line = text(&found, std::path::Path::new("/h"), false);
+        let line = text(&found, &[], std::path::Path::new("/h"), false);
         assert!(
             line.contains("!unsaved-repo !library-bundle rebuildable"),
             "{line}"
@@ -291,6 +375,7 @@ mod tests {
                 total: 1,
                 items: vec![s],
             },
+            &[],
             false,
         )
         .to_string();
@@ -314,6 +399,59 @@ mod tests {
         };
         let json: Value = serde_json::from_str(&render(&f, o)).unwrap();
         assert!(json["items"][0]["score"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn explain_lists_what_was_left_out_and_why() {
+        let f = fixture();
+        let o = Options {
+            explain: true,
+            ..opts(Format::Text)
+        };
+        let out = render(&f, o);
+        let (_, skipped) = out.split_once("\nNot suggested:\n").expect(&out);
+        // old/ is 99% a.bin, so it defers to it.
+        assert!(
+            skipped.contains("~/old") && skipped.contains("most of it is ~/old/a.bin"),
+            "{out}"
+        );
+        // Without --explain there is no such section.
+        assert!(!render(&f, opts(Format::Text)).contains("Not suggested"));
+    }
+
+    #[test]
+    fn explain_json_carries_the_skipped_candidates_with_a_reason() {
+        let f = fixture();
+        let o = Options {
+            explain: true,
+            ..opts(Format::Json)
+        };
+        let json: Value = serde_json::from_str(&render(&f, o)).unwrap();
+        let old = json["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["path"].as_str().unwrap().ends_with("/old"))
+            .unwrap();
+        assert_eq!(old["reason"], "defers_to_child");
+        assert!(old["related_path"].as_str().unwrap().ends_with("old/a.bin"));
+        let plain: Value = serde_json::from_str(&render(&f, opts(Format::Json))).unwrap();
+        assert!(plain.get("skipped").is_none());
+    }
+
+    #[test]
+    fn more_than_ten_left_out_are_summarized() {
+        let skipped: Vec<Skipped> = (0..13)
+            .map(|i| Skipped {
+                path: PathBuf::from(format!("/h/p{i}")),
+                size: 1_000 - i,
+                reason: SkipReason::BeyondLimit,
+            })
+            .collect();
+        let mut out = String::new();
+        skipped_lines(&mut out, &skipped, std::path::Path::new("/h"));
+        assert_eq!(out.lines().count(), 1 + 1 + 10 + 1, "{out}");
+        assert!(out.ends_with("  and 3 smaller\n"), "{out}");
     }
 
     #[test]

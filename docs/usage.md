@@ -62,7 +62,9 @@ changing, such as a build in progress, can trail by up to a minute.
 `attic suggest` prints the list without opening the app: one line per
 item, with its size, how long since you used it, its path and the same tags
 the app shows. Add `--json` to feed another program, `--explain` to see the
-score each item was ranked by, and `--limit 5` for fewer items. It only reads
+score each item was ranked by and why the biggest other candidates were
+left out (a folder that is mostly one big file defers to it, for example), and
+`--limit 5` for fewer items. It only reads
 the database, so it is safe to run from a cron job or a shell prompt. The
 README's Scripting section lists the JSON fields.
 

@@ -198,7 +198,7 @@ to it. It checks git and Spotlight for the items it lists, like the app.
 
 ```sh
 attic suggest                 # one line per item: size, idle time, path, tags
-attic suggest --explain       # adds each item's rank score
+attic suggest --explain       # adds each item's rank score, and what was left out and why
 attic suggest --limit 5 --json | jq '.items[].path'
 ```
 
@@ -210,7 +210,12 @@ another one (indented) are already counted in its size.
 `kind` (`dir` or `file`), `size` (bytes), `idle_days`, `rebuildable`,
 `warnings` (`unsaved_repo`, `library_bundle`, `recently_used`) and `nested`
 (the same shape). A path that is not valid UTF-8 also carries
-`path_bytes_hex`. `--explain` adds `score`.
+`path_bytes_hex`. `--explain` adds `score` to each item and a `skipped` list
+of the biggest candidates that were left out: `path`, `size`, `reason` and,
+when the reason points at another path, `related_path`. Reasons are
+`unreadable`, `protected`, `defers_to_child`, `used_recently_and_holds_older`,
+`contains_pick`, `nested_full` and `beyond_limit`. The text form lists the ten
+biggest under "Not suggested".
 
 > [!NOTE]
 > The JSON format may gain fields in any release, and a field is renamed or
