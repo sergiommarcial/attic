@@ -109,7 +109,8 @@ progress.
 In the app: `↑`/`↓` (or `j`/`k`) move, `Tab` switches between the two lists,
 `Enter` opens a folder, `Backspace` goes back, `s` sorts by size or by least
 recently used, `c` moves the selected item to the Trash, `D` deletes it for
-good, `u` lists the folders attic could not read, `q` quits.
+good, `u` lists the folders attic could not read, `q` quits, and `?` opens a
+one-screen legend of the keys and the tags (any key closes it).
 
 > [!WARNING]
 > `D` is off by default and cannot be undone. Read
@@ -241,8 +242,12 @@ when the reason points at another path, `related_path`. Reasons are
 biggest under "Not suggested".
 
 > [!NOTE]
-> The JSON format may gain fields in any release, and a field is renamed or
-> removed only with a note in the release notes, until 1.0.
+> **Beta.** `--json` and `--explain` are marked beta: the JSON format may gain
+> fields in any release, and a field is renamed or removed only with a note in
+> the release notes, until 1.0. The labels and hints for well-known folders
+> (see "What it suggests") are beta too: the table may gain, lose or rename
+> entries in a minor release. A feature leaves beta in the first release after
+> it has shipped for two minor versions with no breaking change, or at 1.0.
 
 It exits 1, and says so on stderr, when no scan has finished yet (see
 `attic status`). Nothing to suggest is not an error.

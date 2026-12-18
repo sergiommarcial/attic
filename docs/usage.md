@@ -52,6 +52,19 @@ Run `attic`. The screen has two lists:
 | `D` | Delete the selected item for good (off by default). |
 | `u` | List the folders attic could not read. |
 | `q` | Quit. |
+| `?` | Open the legend: these keys, the tags, and why "Could free" is an estimate. Any key closes it, and what was open (a confirmation too) comes back as it was. When you are typing a name to confirm a delete, `?` is just a character. |
+
+### Reading the screen
+
+- **`!`** on a suggestion: unsaved git work, a macOS library, or used in the
+  last week. Cleaning it asks twice.
+- **`rebuildable`**: its tool makes it again (build output, caches).
+- **`untouched 2 years`**: how long since you last used it.
+- **Could free**: the total of the suggestions. The Trash frees nothing until
+  it is emptied, and local Time Machine snapshots can keep deleted space for a
+  while.
+- **(beta)** after a folder's name in a confirmation: the names and hints for
+  well-known folders may change in a minor release.
 
 On a narrow terminal the app keeps the path readable first. The columns beside
 it give way in order: the word "untouched", then the `rebuildable` tag, then

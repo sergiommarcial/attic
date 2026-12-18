@@ -15,7 +15,7 @@ def escape(text):
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-COLS, ROWS = 106, 22
+COLS, ROWS = 108, 22
 CW, LH, FS = 7.2, 17.0, 12
 PAD = 18
 BAR = 30
@@ -117,7 +117,15 @@ UI_TEXT = {
     "moved message end": "It frees space once the Trash is emptied.",
     "git warning": "Holds a git repository with uncommitted, stashed or unpushed work.",
     "footer note": "Moving to the Trash frees space once the Trash is emptied.",
-    "key hints": "↑↓ move · Tab switch list · Enter open · Backspace back · s sort · c clean · u unreadable · q quit",
+    "key hint move": "↑↓ move",
+    "key hint tab": "Tab switch list",
+    "key hint enter": "Enter open",
+    "key hint back": "Backspace back",
+    "key hint sort": "s sort",
+    "key hint clean": "c clean",
+    "key hint unreadable": "u unreadable",
+    "key hint quit": "q quit",
+    "key hint help": "? help",
     "footer note permanent": "D deletes for good, with no Trash.",
     "delete title": "Delete for good?",
     "delete warning": "It does not go to the Trash and cannot be undone.",
@@ -129,7 +137,8 @@ UI_TEXT = {
     "notification title": "attic",
     "notification body": "could be freed. Run attic to review.",
 }
-KEYS = UI_TEXT["key hints"]
+# The app builds its footer from the same pieces (tui/help.rs), joined by " · ".
+KEYS = " · ".join(v for k, v in UI_TEXT.items() if k.startswith("key hint "))
 NOTE = UI_TEXT["footer note"]
 
 

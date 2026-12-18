@@ -1,6 +1,7 @@
 //! The terminal app.
 
 pub mod app;
+pub mod help;
 pub mod ui;
 
 use std::ops::ControlFlow;

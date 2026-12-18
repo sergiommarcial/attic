@@ -104,6 +104,8 @@ pub enum View {
     },
     /// A result to read; any key goes back.
     Message(String),
+    /// The keys and tags explained; any key goes back to what was open.
+    Legend,
 }
 
 /// Which overview list has the cursor.
@@ -336,6 +338,13 @@ impl App {
     /// [`attic_core::kernel::AtticError::Db`] when reloading from the store fails;
     /// a failed cleanup is shown as a message, not returned.
     pub fn on_key(&mut self, key: KeyCode, ctx: &Context, deps: &mut Deps) -> Result<Flow> {
+        // Typing a name to confirm a delete takes every character, a `?` too.
+        let typing = matches!(self.view, View::ConfirmDelete { .. });
+        if key == KeyCode::Char('?') && !typing && self.view != View::Legend {
+            self.back.push(self.view.clone());
+            self.view = View::Legend;
+            return Ok(Flow::Continue);
+        }
         match self.view.clone() {
             View::Confirm {
                 target,
@@ -397,7 +406,7 @@ impl App {
                 }
                 _ => {}
             },
-            View::Message(_) => self.go_back(),
+            View::Message(_) | View::Legend => self.go_back(),
             View::Overview | View::Browse(_) => return self.on_list_key(key, ctx, deps),
         }
         Ok(Flow::Continue)
@@ -869,6 +878,63 @@ pub(crate) mod tests {
         assert_eq!(first(&app2), f2.home.join("old"));
         f2.key(&mut app2, KeyCode::Char('s'));
         assert_eq!(first(&app2), f2.home.join("fresh"));
+    }
+
+    #[test]
+    fn the_legend_opens_and_any_key_closes_it_without_moving_the_cursor() {
+        let mut f = fixture();
+        let mut app = f.app();
+        f.key(&mut app, KeyCode::Down);
+        let (view, selected, focus) = (app.view.clone(), app.selected, app.focus);
+        f.key(&mut app, KeyCode::Char('?'));
+        assert_eq!(app.view, View::Legend);
+        // A key that does something elsewhere only closes it here.
+        f.key(&mut app, KeyCode::Char('q'));
+        assert_eq!(
+            (app.view.clone(), app.selected, app.focus),
+            (view, selected, focus)
+        );
+        f.key(&mut app, KeyCode::Char('?'));
+        f.key(&mut app, KeyCode::Esc);
+        assert_eq!(app.view, View::Overview);
+    }
+
+    #[test]
+    fn the_legend_opens_over_a_confirmation_and_gives_it_back_unchanged() {
+        let mut f = fixture();
+        let mut app = f.app();
+        assert!(app.select(&f.home.join("old/a.bin")));
+        f.key(&mut app, KeyCode::Char('c'));
+        let confirm = app.view.clone();
+        assert!(matches!(confirm, View::Confirm { second: false, .. }));
+        f.key(&mut app, KeyCode::Char('?'));
+        assert_eq!(app.view, View::Legend);
+        f.key(&mut app, KeyCode::Char('x'));
+        assert_eq!(app.view, confirm, "still asking, nothing moved");
+        assert!(f.trasher.moved().is_empty());
+        f.key(&mut app, KeyCode::Char('y'));
+        assert_eq!(f.trasher.moved().len(), 1, "y still confirms afterwards");
+    }
+
+    #[test]
+    fn a_question_mark_is_typed_when_a_name_is_being_confirmed() {
+        let mut f = fixture();
+        f.ctx.cfg.allow_permanent_delete = true;
+        let mut app = f.app();
+        app.permanent_delete = true;
+        assert!(app.select(&f.home.join("old")));
+        f.key(&mut app, KeyCode::Char('D'));
+        assert!(
+            matches!(&app.view, View::ConfirmDelete { .. }),
+            "{:?}",
+            app.view
+        );
+        f.key(&mut app, KeyCode::Char('?'));
+        assert!(
+            matches!(&app.view, View::ConfirmDelete { typed, .. } if typed == "?"),
+            "{:?}",
+            app.view
+        );
     }
 
     #[test]

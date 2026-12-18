@@ -4,6 +4,11 @@
 
 use std::path::Path;
 
+/// Whether the table's labels and hints are still marked beta: they may
+/// change in a minor release. Setting this to `false` ends it everywhere
+/// (CLAUDE.md has the rule).
+pub const BETA: bool = true;
+
 /// What a known folder is, in words a person recognizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KnownJunk {
@@ -13,6 +18,17 @@ pub struct KnownJunk {
     pub hint: &'static str,
     /// Whether its tool makes it again when needed.
     pub rebuildable: bool,
+}
+
+impl KnownJunk {
+    /// The label as a screen shows it: with `(beta)` while [`BETA`] is set.
+    pub fn shown_label(&self) -> String {
+        if BETA {
+            format!("{} (beta)", self.label)
+        } else {
+            self.label.to_string()
+        }
+    }
 }
 
 struct Entry {
@@ -182,6 +198,14 @@ mod tests {
         assert_eq!(found.label, "iOS simulators");
         assert!(!found.rebuildable);
         assert!(found.hint.contains("xcrun simctl delete unavailable"));
+    }
+
+    #[test]
+    fn the_shown_label_carries_the_beta_marker_while_the_table_is_beta() {
+        let found = known_junk(&home().join(".cargo/registry"), home()).unwrap();
+        const { assert!(BETA, "ending beta is a deliberate edit, see CLAUDE.md") };
+        assert_eq!(found.shown_label(), "Cargo downloads (beta)");
+        assert_eq!(found.label, "Cargo downloads", "the data stays plain");
     }
 
     #[test]
