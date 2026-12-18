@@ -2,7 +2,9 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use attic_core::cleanup::{DeleteOutcome, Refusal, Scope, delete_permanently, refusal};
+use attic_core::cleanup::{
+    DeleteOutcome, LEDGER_MAX_BYTES, Refusal, Scope, delete_permanently, refusal,
+};
 use attic_core::inventory::{Entry, Flags, Kind, Store, full_scan};
 use attic_core::kernel::{AtticError, Config};
 use attic_core::suggestions::Warning;
@@ -121,6 +123,74 @@ fn a_ledger_that_cannot_be_written_stops_the_delete() {
     assert!(matches!(err, AtticError::Io { .. }), "{err}");
     assert!(f.home.join("old/b.bin").exists(), "nothing was deleted");
     assert!(f.store.get(&f.home.join("old")).unwrap().is_some());
+}
+
+fn rotated(ledger: &Path) -> PathBuf {
+    let mut name = ledger.as_os_str().to_owned();
+    name.push(".1");
+    PathBuf::from(name)
+}
+
+fn fill_ledger(f: &Fixture, bytes: u64, marker: &str) {
+    fs::create_dir_all(f.ledger.parent().unwrap()).unwrap();
+    let line = format!("{marker}\n");
+    let mut text = String::new();
+    while (text.len() as u64) < bytes {
+        text.push_str(&line);
+    }
+    text.truncate(bytes as usize);
+    fs::write(&f.ledger, text).unwrap();
+}
+
+#[test]
+fn a_ledger_under_the_cap_is_only_appended_to() {
+    let mut f = Fixture::new();
+    fill_ledger(&f, LEDGER_MAX_BYTES - 1, "older");
+    f.delete(&f.home.join("big.bin"), &[]).unwrap();
+    assert!(!rotated(&f.ledger).exists());
+    let text = f.ledger_text();
+    assert!(text.starts_with("older\n"), "the old lines stay");
+    assert!(text.contains("\tdelete\t"), "and the new one is added");
+}
+
+#[test]
+fn a_ledger_at_the_cap_is_rotated_before_the_next_line() {
+    let mut f = Fixture::new();
+    fill_ledger(&f, LEDGER_MAX_BYTES, "older");
+    f.delete(&f.home.join("big.bin"), &[]).unwrap();
+    let old = fs::read_to_string(rotated(&f.ledger)).unwrap();
+    assert_eq!(old.len() as u64, LEDGER_MAX_BYTES);
+    assert!(old.starts_with("older\n"));
+    let fresh = f.ledger_text();
+    assert_eq!(fresh.lines().count(), 1, "{fresh}");
+    assert!(fresh.contains("\tdelete\t"), "{fresh}");
+}
+
+#[test]
+fn a_second_rotation_replaces_the_older_file() {
+    let mut f = Fixture::new();
+    fill_ledger(&f, LEDGER_MAX_BYTES, "second");
+    fs::write(rotated(&f.ledger), "first\n").unwrap();
+    f.delete(&f.home.join("big.bin"), &[]).unwrap();
+    let old = fs::read_to_string(rotated(&f.ledger)).unwrap();
+    assert!(
+        old.starts_with("second\n"),
+        "one older file is kept, not two"
+    );
+    assert!(!old.contains("first"));
+}
+
+#[test]
+fn a_rotation_that_fails_still_records_the_delete() {
+    let mut f = Fixture::new();
+    fill_ledger(&f, LEDGER_MAX_BYTES, "older");
+    // A folder with something in it cannot be replaced by a file.
+    fs::create_dir_all(rotated(&f.ledger).join("blocker")).unwrap();
+    f.delete(&f.home.join("big.bin"), &[]).unwrap();
+    assert!(!f.home.join("big.bin").exists(), "the delete went ahead");
+    let text = f.ledger_text();
+    assert!(text.starts_with("older\n"), "the ledger kept growing");
+    assert!(text.contains("\tdelete\t"), "and the delete is on record");
 }
 
 #[test]

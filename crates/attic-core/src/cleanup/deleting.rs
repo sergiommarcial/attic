@@ -49,6 +49,10 @@ impl fmt::Display for Refusal {
     }
 }
 
+/// The deletions ledger is rotated once it holds this many bytes: about five
+/// thousand deletes.
+pub const LEDGER_MAX_BYTES: u64 = 1024 * 1024;
+
 /// What [`delete_permanently`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteOutcome {
@@ -162,7 +166,8 @@ pub fn refusal(
 /// The checks of [`refusal`] run again here, so a caller cannot skip them. The
 /// delete is first written to the `ledger` file, one line with the time, the
 /// path, the files and the bytes; if that cannot be written nothing is
-/// deleted. Symlinks inside the folder are removed, never followed. If `path`
+/// deleted. A ledger that reached [`LEDGER_MAX_BYTES`] is first moved to
+/// `<ledger>.1`, replacing the older file there. Symlinks inside the folder are removed, never followed. If `path`
 /// is already gone only its rows are dropped, and nothing is logged. Once it
 /// is gone the result is `Deleted` even when the store is busy: the service
 /// drops the rows when FSEvents reports it. A failure partway leaves what was
@@ -211,12 +216,37 @@ pub fn delete_permanently(
     Ok(DeleteOutcome::Deleted { bytes, files })
 }
 
+/// Moves a ledger that reached [`LEDGER_MAX_BYTES`] to `<ledger>.1`, replacing
+/// the older file there, so the ledger holds at most about two files of
+/// history. Failing to rotate is not an error: the line still gets written, and
+/// a record that is too long beats a delete that is not on record.
+fn rotate_ledger(ledger: &Path) {
+    let Ok(meta) = fs::metadata(ledger) else {
+        return;
+    };
+    if meta.len() < LEDGER_MAX_BYTES {
+        return;
+    }
+    let mut older = ledger.as_os_str().to_owned();
+    older.push(".1");
+    if let Err(e) = fs::rename(ledger, &older) {
+        record_system(
+            Level::Warning,
+            &format!(
+                "attic: could not rotate the deletions ledger ({:?})",
+                e.kind()
+            ),
+        );
+    }
+}
+
 /// One tab-separated line per delete. The path is quoted and escaped, since a
 /// file name may hold a tab or a newline.
 fn append_to_ledger(ledger: &Path, now: i64, path: &Path, files: u64, bytes: u64) -> Result<()> {
     if let Some(dir) = ledger.parent() {
         fs::create_dir_all(dir).map_err(|e| AtticError::io(dir, e))?;
     }
+    rotate_ledger(ledger);
     let mut file = fs::OpenOptions::new()
         .create(true)
         .append(true)

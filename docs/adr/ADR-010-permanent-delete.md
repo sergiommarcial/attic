@@ -141,7 +141,8 @@ stateDiagram-v2
 - The check and the delete are separate steps, so a path can change between
   them (a race with another program). The check re-reads the symlink state
   right before the delete; it cannot close the gap fully.
-- The ledger is not rotated and grows by one line per delete.
+- The ledger grew by one line per delete with no bound. Fixed 2026-12-18, see
+  the update at the end.
 - The config is read at start, so turning it on needs a restart of the app.
 - `cleanup` depends on `suggestions`, so a change to `is_protected` changes
   what can be deleted for good as well.
@@ -168,3 +169,18 @@ stateDiagram-v2
 ## Open questions
 
 None.
+
+## Update 2026-12-18: the ledger is rotated
+
+Issue #20. Policy, owner's call delegated to the implementer: a size cap with
+one rotated file. Before it appends a line, `cleanup` checks the ledger; at
+`LEDGER_MAX_BYTES` (1 MiB, about five thousand deletes) the file is renamed
+to `deletions.log.1`, replacing the older copy, and a new `deletions.log`
+starts. The history kept is therefore about two files. The rule that a line
+which cannot be written stops the delete is unchanged. Failing to rotate is
+not a failed write: the line is still appended (a record that is too long
+beats a delete that is not on record) and a warning goes to the system log.
+Rejected: an age limit (the ledger is a safety record, and age is not what
+bounds the disk), and keeping every rotated file (unbounded again, only
+slower). Anyone who wants the older record copies `.1` before the next
+rotation.

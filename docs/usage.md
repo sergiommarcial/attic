@@ -161,8 +161,12 @@ waits until it is done: there is no progress and no cancel.
 
 Every delete for good is written to `~/Library/Logs/attic/deletions.log`
 before it happens: the time, the path, the number of files and the bytes, one
-line each. If attic cannot write that line, it deletes nothing. The system
-log also gets a line with the file count and the size, without the path.
+line each. If attic cannot write that line, it deletes nothing. When the file
+reaches 1 MiB (about five thousand deletes) attic moves it to
+`deletions.log.1`, replacing the older copy there, so about two files of
+history are kept. Copy `deletions.log.1` somewhere else if you want the
+older record. The system log also gets a line with the file count and the
+size, without the path.
 
 ## Notifications
 
