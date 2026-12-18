@@ -106,6 +106,11 @@ Build output and caches that their tools rebuild (`target/`, `node_modules`,
 ignored files you may care about, such as a `.env` or a local database, from
 build output, so cleaning a whole repository does not warn about them.
 
+Well-known folders of other tools (Xcode's `DerivedData`, simulators, and the
+Cargo, npm, Gradle, Maven, Homebrew, CocoaPods, pip and uv caches) are named in
+`attic suggest` and in the confirmation, with a hint. The names come from a
+table in attic; cleaning is the same Trash move as for any other folder.
+
 ## Deleting for good
 
 > [!CAUTION]

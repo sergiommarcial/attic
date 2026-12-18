@@ -210,6 +210,10 @@ fn text_line(
     } else {
         format!("  {}", tags.join(" "))
     };
+    let tags = match s.known {
+        Some(k) => format!("{tags}  ({})", k.label),
+        None => tags,
+    };
     let mark = if s.warnings.is_empty() { ' ' } else { '!' };
     out.push_str(&format!(
         "{indent}{:>8}  {:>9}  {mark} {}{tags}\n",
@@ -302,6 +306,9 @@ fn json_item(s: &Suggestion, explain: bool) -> Value {
                 .collect(),
         );
     }
+    if let Some(k) = s.known {
+        item["known"] = json!({"label": k.label, "hint": k.hint});
+    }
     if explain {
         item["score"] = json!(s.score().round());
     }
@@ -313,6 +320,7 @@ mod tests {
     use super::*;
     use crate::tui::app::tests::fixture;
     use attic_core::inventory::full_scan;
+    use attic_core::suggestions::known_junk;
     use std::ffi::OsStr;
     use std::path::PathBuf;
 
@@ -341,9 +349,39 @@ mod tests {
             size,
             idle_days: 90,
             rebuildable: false,
+            known: None,
             warnings: Vec::new(),
             nested: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_known_folder_shows_its_label_in_text_and_json() {
+        let mut s = item("/h/Library/Developer/Xcode/DerivedData", 9_000);
+        s.known = known_junk(&s.path, std::path::Path::new("/h"));
+        s.rebuildable = true;
+        let found = Suggestions {
+            total: 9_000,
+            items: vec![s],
+        };
+        let line = text(&found, &[], std::path::Path::new("/h"), false, None);
+        assert!(
+            line.contains("rebuildable  (Xcode build output)\n"),
+            "{line}"
+        );
+        let doc = json_document(&found, &[], false, None);
+        assert_eq!(doc["items"][0]["known"]["label"], "Xcode build output");
+        assert_eq!(doc["items"][0]["known"]["hint"], "Xcode builds it again.");
+        let plain = json_document(
+            &Suggestions {
+                total: 1,
+                items: vec![item("/h/x", 1)],
+            },
+            &[],
+            false,
+            None,
+        );
+        assert!(plain["items"][0].get("known").is_none());
     }
 
     #[test]

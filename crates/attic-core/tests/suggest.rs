@@ -214,6 +214,33 @@ fn rebuildable_set() {
 }
 
 #[test]
+fn well_known_folders_get_a_label_and_the_rebuildable_ones_say_so() {
+    let entries = [
+        dir("/h/Library/Developer/Xcode/DerivedData", 9 * GB, 100),
+        dir("/h/Library/Developer/CoreSimulator/Devices", 8 * GB, 100),
+        file("/h/.cargo/registry/cache/big.crate", 7 * GB, 100),
+        dir("/h/plain", 6 * GB, 100),
+    ];
+    let s = run(&entries, &FakeProbe::default(), 20);
+    let by = |p: &str| {
+        s.items
+            .iter()
+            .find(|i| i.path == Path::new(p))
+            .unwrap_or_else(|| panic!("{p} not suggested"))
+    };
+    let xcode = by("/h/Library/Developer/Xcode/DerivedData");
+    assert_eq!(xcode.known.map(|k| k.label), Some("Xcode build output"));
+    assert!(xcode.rebuildable);
+    let sims = by("/h/Library/Developer/CoreSimulator/Devices");
+    assert_eq!(sims.known.map(|k| k.label), Some("iOS simulators"));
+    assert!(!sims.rebuildable, "simulators hold app data");
+    let cargo = by("/h/.cargo/registry/cache/big.crate");
+    assert_eq!(cargo.known.map(|k| k.label), Some("Cargo downloads"));
+    assert!(cargo.rebuildable);
+    assert_eq!(by("/h/plain").known, None);
+}
+
+#[test]
 fn something_inside_a_rebuildable_folder_is_rebuildable_too() {
     let entries = [
         file("/h/q/node_modules/pkg/big.bin", 2 * GB, 100),

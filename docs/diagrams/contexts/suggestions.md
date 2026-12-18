@@ -27,7 +27,7 @@ stateDiagram-v2
   Candidate --> Skipped: used within 7 days and holds other candidates
   Candidate --> Picked: ranked by size and idle days, at most 20
   Picked --> Nested: inside a picked item
-  Picked --> Assessed: probe adds warnings, newer of Spotlight and newest change wins
+  Picked --> Assessed: probe adds warnings, newer of Spotlight and newest change wins, a table adds the label of a well-known folder (ADR-012)
   Dropped --> [*]
   Deferred --> [*]
   Skipped --> [*]
