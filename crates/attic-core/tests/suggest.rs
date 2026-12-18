@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use attic_core::inventory::{Entry, Flags, Kind};
-use attic_core::suggestions::{FakeProbe, Probe, Warning, suggest};
+use attic_core::suggestions::{FakeProbe, Probe, SkipReason, Warning, suggest, suggest_explained};
 
 const DAY: i64 = 86_400;
 const NOW: i64 = 1_000 * DAY;
@@ -213,6 +213,33 @@ fn rebuildable_set() {
     assert!(!rebuildable.contains(&Path::new("/h/plain")));
 }
 
+#[test]
+fn something_inside_a_rebuildable_folder_is_rebuildable_too() {
+    let entries = [
+        file("/h/q/node_modules/pkg/big.bin", 2 * GB, 100),
+        file("/h/q/.venv/lib/big.so", 2 * GB, 100),
+        file("/h/q/src/__pycache__/big.pyc", 2 * GB, 100),
+        file("/h/q/notes/big.bin", 2 * GB, 100),
+        file("/h/q/old_node_modules_backup/big.bin", 2 * GB, 100),
+    ];
+    let s = run(&entries, &FakeProbe::default(), 20);
+    let mut rebuildable: Vec<_> = s
+        .items
+        .iter()
+        .filter(|i| i.rebuildable)
+        .map(|i| i.path.to_string_lossy().into_owned())
+        .collect();
+    rebuildable.sort();
+    assert_eq!(
+        rebuildable,
+        [
+            "/h/q/.venv/lib/big.so",
+            "/h/q/node_modules/pkg/big.bin",
+            "/h/q/src/__pycache__/big.pyc",
+        ]
+    );
+}
+
 struct Counting(Cell<usize>);
 
 impl Probe for Counting {
@@ -259,4 +286,183 @@ fn assess_warns_about_a_nested_item() {
     assert!(nested.warnings.is_empty());
     attic_core::suggestions::assess(&mut nested, Path::new("/h"), NOW, &probe);
     assert_eq!(nested.warnings, [Warning::UnsavedRepo]);
+}
+
+#[test]
+fn the_score_is_size_weighted_by_idle_time() {
+    let s = suggest(
+        &[file("/h/a.bin", 10 * GB, 60)],
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        5,
+    );
+    assert_eq!(s.items[0].score(), 10.0 * GB as f64 * 3.0);
+}
+
+fn skipped_reason(skipped: &[attic_core::suggestions::Skipped], path: &str) -> Option<SkipReason> {
+    skipped
+        .iter()
+        .find(|k| k.path == Path::new(path))
+        .map(|k| k.reason.clone())
+}
+
+#[test]
+fn explained_picks_are_the_same_as_plain_picks() {
+    let entries = [
+        dir("/h/proj", 10 * GB, 90),
+        file("/h/proj/big.bin", 9 * GB, 90),
+        dir("/h/other", 2 * GB, 40),
+    ];
+    let plain = suggest(
+        &entries,
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        5,
+    );
+    let (explained, _) = suggest_explained(
+        &entries,
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        5,
+    );
+    assert_eq!(plain, explained);
+}
+
+#[test]
+fn a_folder_that_defers_to_its_big_child_says_which() {
+    let entries = [
+        dir("/h/proj", 10 * GB, 90),
+        file("/h/proj/big.bin", 9 * GB, 90),
+    ];
+    let (s, skipped) = suggest_explained(
+        &entries,
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        5,
+    );
+    assert_eq!(s.items[0].path, Path::new("/h/proj/big.bin"));
+    assert_eq!(
+        skipped_reason(&skipped, "/h/proj"),
+        Some(SkipReason::DefersToChild(PathBuf::from("/h/proj/big.bin")))
+    );
+}
+
+#[test]
+fn a_folder_in_use_that_holds_older_candidates_says_so() {
+    let entries = [
+        dir("/h/work", 10 * GB, 1),
+        file("/h/work/a.bin", 4 * GB, 90),
+        file("/h/work/b.bin", 4 * GB, 90),
+    ];
+    let (_, skipped) = suggest_explained(
+        &entries,
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        5,
+    );
+    assert_eq!(
+        skipped_reason(&skipped, "/h/work"),
+        Some(SkipReason::UsedRecentlyAndHoldsOlder)
+    );
+}
+
+#[test]
+fn protected_and_unreadable_paths_say_so() {
+    let mut unreadable = dir("/h/locked", 3 * GB, 90);
+    unreadable.flags = Flags::UNREADABLE;
+    let entries = [dir("/h/Documents", 8 * GB, 90), unreadable];
+    let (s, skipped) = suggest_explained(
+        &entries,
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        5,
+    );
+    assert!(s.items.is_empty());
+    assert_eq!(
+        skipped_reason(&skipped, "/h/Documents"),
+        Some(SkipReason::Protected)
+    );
+    assert_eq!(
+        skipped_reason(&skipped, "/h/locked"),
+        Some(SkipReason::Unreadable)
+    );
+}
+
+#[test]
+fn the_limit_and_the_nesting_cap_say_so() {
+    let mut entries = vec![
+        dir("/h/a", 9 * GB, 90),
+        dir("/h/b", 8 * GB, 90),
+        dir("/h/c", 7 * GB, 90),
+    ];
+    let (s, skipped) = suggest_explained(
+        &entries,
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        2,
+    );
+    assert_eq!(s.items.len(), 2);
+    assert_eq!(
+        skipped_reason(&skipped, "/h/c"),
+        Some(SkipReason::BeyondLimit)
+    );
+
+    entries = vec![dir("/h/p", 20 * GB, 90)];
+    for i in 0..=attic_core::suggestions::MAX_NESTED {
+        entries.push(file(&format!("/h/p/f{i}.bin"), GB + (i as u64), 90));
+    }
+    // Small spread, so the folder does not defer to one child.
+    let (s, skipped) = suggest_explained(
+        &entries,
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        5,
+    );
+    assert_eq!(s.items[0].nested.len(), attic_core::suggestions::MAX_NESTED);
+    assert!(
+        skipped
+            .iter()
+            .any(|k| k.reason == SkipReason::NestedFull(PathBuf::from("/h/p"))),
+        "{skipped:?}"
+    );
+}
+
+#[test]
+fn a_folder_around_a_pick_names_the_pick() {
+    // `/h/a` is a candidate, with two big children so it does not defer; the
+    // better pick `/h/a/x` wins first, then `/h/a` itself is left out.
+    let entries = [
+        dir("/h/a", 10 * GB, 90),
+        file("/h/a/x.bin", 5 * GB, 400),
+        file("/h/a/y.bin", 4 * GB, 400),
+    ];
+    let (s, skipped) = suggest_explained(
+        &entries,
+        Path::new("/h"),
+        &[],
+        NOW,
+        &FakeProbe::default(),
+        5,
+    );
+    assert!(s.items.iter().all(|i| i.path != Path::new("/h/a")));
+    assert!(matches!(
+        skipped_reason(&skipped, "/h/a"),
+        Some(SkipReason::ContainsPick(_))
+    ));
 }

@@ -101,6 +101,7 @@ progress.
 |---|---|
 | `attic` | The terminal app. |
 | `attic status` | Whether the service runs, when the last full scan finished, and which folders could not be read. |
+| `attic suggest` | Prints what attic suggests cleaning, without the terminal app. `--json` for scripts, `--explain` for the rank scores, `--limit N`. See [Scripting](#scripting). |
 | `attic scan` | A full scan in the foreground, for use without the service (it refuses while the service runs). |
 | `attic install` / `attic uninstall` | Start the service at login, or stop and remove it. |
 | `attic daemon` | The service itself; launchd runs it. |
@@ -131,7 +132,7 @@ unpushed work (on any branch, or changes inside the folder when it sits in a
 repository), a macOS library (Photos, Mail, Messages), or something used in
 the last week. Cleaning one of those asks twice. Build output and caches that their
 tools rebuild (`target/` folders, `node_modules`, `.venv`, `~/Library/Caches`)
-are tagged `rebuildable`. git can't tell other ignored files you may care
+are tagged `rebuildable`, and so is anything inside them. git can't tell other ignored files you may care
 about (a `.env`, a local database) from build output, so cleaning a whole
 repository doesn't warn about them.
 
@@ -183,11 +184,49 @@ what you delete is removed, never followed.
 > [!NOTE]
 > Every delete for good is first written to `~/Library/Logs/attic/deletions.log`
 > with its time, path and size. If that file can't be written, nothing is
-> deleted. The system log gets a line with the file count and size, without
-> the path.
+> deleted. At 1 MiB (about five thousand deletes) the file is moved to
+> `deletions.log.1`, replacing the older copy, so about two files of history
+> are kept; copy `.1` elsewhere if you want the older record. The system log
+> gets a line with the file count and size, without the path.
 
-A very large folder can take a while, and the screen waits until it is done:
-there is no progress and no cancel.
+A very large folder shows a counter while it goes (files removed of about how
+many), and Esc stops it. What was already removed stays removed, the rest is
+still there, and the ledger gets a second line saying how far it got.
+
+## Scripting
+
+`attic suggest` prints the same list the app shows under "Could free", read
+from the database the service keeps, so it answers at once and never writes
+to it. It checks git and Spotlight for the items it lists, like the app.
+
+```sh
+attic suggest                 # one line per item: size, idle time, path, tags
+attic suggest --explain       # adds each item's rank score, and what was left out and why
+attic suggest --limit 5 --json | jq '.items[].path'
+```
+
+A `!` before the path marks anything that carries a warning, and the line
+ends with the tags the app shows: `!unsaved-repo`, `!library-bundle`,
+`!recently-used` and `rebuildable`. Items listed under another one (indented)
+are already counted in its size.
+
+`--json` prints one document: `total` (bytes) and `items`, each with `path`,
+`kind` (`dir` or `file`), `size` (bytes), `idle_days`, `rebuildable`,
+`warnings` (`unsaved_repo`, `library_bundle`, `recently_used`) and `nested`
+(the same shape). A path that is not valid UTF-8 also carries
+`path_bytes_hex`. `--explain` adds `score` to each item and a `skipped` list
+of the biggest candidates that were left out: `path`, `size`, `reason` and,
+when the reason points at another path, `related_path`. Reasons are
+`unreadable`, `protected`, `defers_to_child`, `used_recently_and_holds_older`,
+`contains_pick`, `nested_full` and `beyond_limit`. The text form lists the ten
+biggest under "Not suggested".
+
+> [!NOTE]
+> The JSON format may gain fields in any release, and a field is renamed or
+> removed only with a note in the release notes, until 1.0.
+
+It exits 1, and says so on stderr, when no scan has finished yet (see
+`attic status`). Nothing to suggest is not an error.
 
 ## Notifications
 
@@ -296,7 +335,7 @@ about a fifth, and a single huge folder doesn't get faster.
   macOS lost file system events, so a folder that keeps the service busy
   shows up there.
 - `~/Library/Logs/attic/deletions.log`: one line for every delete for good,
-  written before it happens.
+  written before it happens. At 1 MiB it becomes `deletions.log.1`.
 - The system log: the service also writes its warnings and a few notices
   (started, first scan done, restarting, config problems) to macOS unified
   logging, without folder names. Read them in Console.app, or with
@@ -323,8 +362,8 @@ cargo uninstall attic
 ```
 
 > [!NOTE]
-> `~/Library/Logs/attic` also holds `deletions.log`, the record of anything
-> you deleted for good. Keep that file if you want the record.
+> `~/Library/Logs/attic` also holds `deletions.log` and `deletions.log.1`, the
+> record of anything you deleted for good. Keep them if you want the record.
 
 ## Development
 

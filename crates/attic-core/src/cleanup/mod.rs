@@ -6,6 +6,9 @@ mod deleting;
 mod finder;
 mod moving;
 
-pub use deleting::{DeleteOutcome, Refusal, Scope, delete_permanently, refusal};
+pub use deleting::{
+    DeleteOutcome, DeleteProgress, LEDGER_MAX_BYTES, Ledger, Refusal, Scope, delete_permanently,
+    refusal,
+};
 pub use finder::FinderTrasher;
 pub use moving::{RecordingTrasher, TrashOutcome, Trasher, move_to_trash};

@@ -57,15 +57,22 @@ stateDiagram-v2
   Checked --> Refused: the checks run again
   Checked --> AlreadyGone: the path is no longer there, rows dropped
   Checked --> Unlogged: the ledger line cannot be written, nothing deleted
-  Checked --> Deleted: ledger line written, then removed, rows dropped
+  Checked --> Deleting: ledger line written, files removed one by one
+  Deleting --> Deleting: progress reported every 64 files
+  Deleting --> Deleted: all removed, rows dropped
+  Deleting --> Stopped: Esc, the rest stays, rows rescanned, second ledger line
+  Deleting --> Failed: an error partway, rows rescanned, second ledger line
   Explained --> [*]
   Refused --> [*]
   Cancelled --> [*]
   AlreadyGone --> [*]
   Unlogged --> [*]
   Deleted --> [*]
+  Stopped --> [*]
+  Failed --> [*]
 ```
 
 The ledger line is written before the delete, so a delete is never
-unrecorded. A failure partway through a big folder leaves what was not yet
-removed, and the service brings the rows in line.
+unrecorded. A stop or a failure partway through a big folder leaves what was
+not yet removed; `cleanup` rescans that folder right away so the rows match
+the disk, and writes a `stopped` line with the counts.

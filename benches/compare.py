@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measures attic's speed on synthetic trees, optionally against a git ref.
 
-usage: compare.py [BASE_REF] [--runs N] [--only scan|probe|store] [--sync-lock]
+usage: compare.py [BASE_REF] [--runs N] [--only scan|probe|store|suggest] [--sync-lock]
 
 With BASE_REF (say origin/main, or the commit before a change) the script
 extracts that ref with `git archive`, builds the benchmark programs from
@@ -31,10 +31,10 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PROGRAMS = ["scan", "probe", "store"]
+PROGRAMS = ["scan", "probe", "store", "suggest"]
 # Versions must agree on these answers (row counts); a newer probe may
 # legitimately warn where an older one didn't.
-SAME_ANSWER = {"scan": True, "probe": False, "store": True}
+SAME_ANSWER = {"scan": True, "probe": False, "store": True, "suggest": True}
 # Below this a time is process noise and a ratio against it means nothing
 # (an older version that did no work at all).
 NOISE_FLOOR_MS = 0.2

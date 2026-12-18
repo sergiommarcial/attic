@@ -15,16 +15,18 @@ pub mod api {
     #[cfg(not(attic_flat_layout))]
     pub use attic_core::kernel::Config;
     #[cfg(not(attic_flat_layout))]
-    pub use attic_core::suggestions::{Probe, SystemProbe};
+    pub use attic_core::suggestions::{NoProbe, Probe, SystemProbe, suggest};
 
     #[cfg(attic_flat_layout)]
     pub use attic_core::Config;
     #[cfg(attic_flat_layout)]
-    pub use attic_core::probe::{Probe, SystemProbe};
+    pub use attic_core::probe::{NoProbe, Probe, SystemProbe};
     #[cfg(attic_flat_layout)]
     pub use attic_core::scan::scan_subtree;
     #[cfg(attic_flat_layout)]
     pub use attic_core::store::{Entry, Flags, Kind, Store};
+    #[cfg(attic_flat_layout)]
+    pub use attic_core::suggest::suggest;
 }
 
 /// One thing to measure: `kind` is "typical" or "stress", `name` is what
