@@ -225,7 +225,8 @@ unified logging. Read them in Console.app, or in a terminal:
 > [!NOTE]
 > macOS does not keep `debug` messages from `syslog`, so `debug` lines reach
 > the log file only. To investigate a problem, set `log_level = "debug"`, wait
-> a few seconds and read the file. No restart is needed.
+> a few seconds and read the file, or follow it live with
+> `tail -f ~/Library/Logs/attic/*.log`. No restart is needed.
 
 ## Troubleshooting
 
