@@ -13,6 +13,7 @@ use attic_core::kernel::{
     record_public, roots, set_log_level,
 };
 use attic_core::service::Service;
+use attic_core::suggestions::LocalSnapshots;
 use attic_core::watching::{FsEventSource, current_event_id};
 
 use crate::launchd::{SERVICE_LABELS, is_homebrew};
@@ -145,6 +146,30 @@ pub fn agent_loaded() -> bool {
     })
 }
 
+/// The line that qualifies "could free" when the disk holds local snapshots
+/// (ADR-011). Words, not a size: no tool says how much a snapshot pins.
+pub fn snapshot_notice(snapshots: &LocalSnapshots, now: i64) -> String {
+    let days = snapshots.oldest_days(now);
+    let (count, noun, verb) = if snapshots.count == 1 {
+        ("1".to_string(), "snapshot", "it")
+    } else {
+        (snapshots.count.to_string(), "snapshots", "them")
+    };
+    let age = match days {
+        0 => "less than a day old".to_string(),
+        1 => "1 day old".to_string(),
+        n => format!("{n} days old"),
+    };
+    let oldest = if snapshots.count == 1 {
+        age
+    } else {
+        format!("the oldest {age}")
+    };
+    format!(
+        "{count} local Time Machine {noun}, {oldest}. Deleted space may not come back until macOS thins {verb}."
+    )
+}
+
 pub fn full_disk_access_hint() -> String {
     let exe = std::env::current_exe().and_then(|p| p.canonicalize());
     let shown = exe
@@ -162,6 +187,28 @@ pub fn full_disk_access_hint() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_snapshot_notice_counts_and_dates_in_plain_words() {
+        let day = 86_400;
+        let many = LocalSnapshots {
+            count: 3,
+            oldest: 1_000,
+        };
+        assert_eq!(
+            snapshot_notice(&many, 1_000 + 2 * day + 5),
+            "3 local Time Machine snapshots, the oldest 2 days old. Deleted space may not come back until macOS thins them."
+        );
+        let one = LocalSnapshots {
+            count: 1,
+            oldest: 1_000,
+        };
+        assert_eq!(
+            snapshot_notice(&one, 1_000 + day),
+            "1 local Time Machine snapshot, 1 day old. Deleted space may not come back until macOS thins it."
+        );
+        assert!(snapshot_notice(&one, 1_050).contains("less than a day old"));
+    }
+
     use super::*;
     use std::path::{Path, PathBuf};
 

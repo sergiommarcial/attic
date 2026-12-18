@@ -139,6 +139,12 @@ repository doesn't warn about them.
 "Could free" is the total of the suggestions shown. Moving things to the
 Trash frees nothing until the Trash is emptied, and Time Machine's local
 snapshots can hold deleted data for a while, so the number is an estimate.
+When the disk holds local snapshots, the app and `attic suggest` say so under
+the number, with how many there are and how old the oldest is. attic asks
+`tmutil` for that, read only, and never thins a snapshot: that deletes backup
+points, so it is yours to do (`tmutil thinlocalsnapshots`, or let macOS do it
+when space runs short). The notice gives no size, because nothing reports how
+much space a snapshot holds.
 
 By default attic only moves things to the Trash, through Finder, so Finder's
 "Put Back" works. The first time, macOS may ask whether attic can control
@@ -213,7 +219,8 @@ are already counted in its size.
 `--json` prints one document: `total` (bytes) and `items`, each with `path`,
 `kind` (`dir` or `file`), `size` (bytes), `idle_days`, `rebuildable`,
 `warnings` (`unsaved_repo`, `library_bundle`, `recently_used`) and `nested`
-(the same shape). A path that is not valid UTF-8 also carries
+(the same shape). `local_snapshots` (`count`, `oldest_days`) is there only
+when the disk holds local snapshots. A path that is not valid UTF-8 also carries
 `path_bytes_hex`. `--explain` adds `score` to each item and a `skipped` list
 of the biggest candidates that were left out: `path`, `size`, `reason` and,
 when the reason points at another path, `related_path`. Reasons are

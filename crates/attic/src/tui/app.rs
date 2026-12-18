@@ -161,6 +161,9 @@ pub struct App {
     pub selected: usize,
     /// Notes shown above everything (no scan, service down, ...).
     pub banners: Vec<String>,
+    /// Says the disk holds local snapshots, which can keep deleted space
+    /// (ADR-011). Empty until the first probed reload.
+    pub snapshot_note: Option<String>,
     /// The home volume's usage.
     pub disk: DiskUsage,
     /// The usage of the browsed folder's volume, when it is not home's.
@@ -198,6 +201,7 @@ impl App {
             sort: Sort::Size,
             selected: 0,
             banners: Vec::new(),
+            snapshot_note: None,
             disk: ctx.disk,
             browse_disk: None,
             largest: Vec::new(),
@@ -220,6 +224,9 @@ impl App {
     /// [`attic_core::kernel::AtticError::Db`] when the store fails.
     pub fn reload(&mut self, store: &Store, ctx: &Context, probe: &dyn Probe) -> Result<()> {
         self.banners = banners(store, ctx)?;
+        self.snapshot_note = probe
+            .local_snapshots()
+            .map(|s| crate::commands::snapshot_notice(&s, ctx.now));
         self.unreadable = store.unreadable()?;
         self.disk = ctx.disk;
         let is_root = |e: &Entry| ctx.roots.contains(&e.path);

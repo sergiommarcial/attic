@@ -24,11 +24,15 @@ const NOTE_PERMANENT: &str = " D deletes for good, with no Trash.";
 
 /// Draws the whole screen.
 pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
-    let note = if app.permanent_delete {
+    let mut note = if app.permanent_delete {
         format!("{FOOTER_NOTE}{NOTE_PERMANENT}")
     } else {
         FOOTER_NOTE.to_string()
     };
+    if let Some(snapshots) = &app.snapshot_note {
+        note.push(' ');
+        note.push_str(snapshots);
+    }
     // Banners and the footer take one line each when they fit and wrap onto
     // more when the screen is narrow, so no text is cut off.
     let width = frame.area().width;
@@ -704,6 +708,32 @@ mod tests {
             .unwrap();
         assert!(rows[note + 1].contains("q quit"), "{screen}");
         assert_eq!(note + 2, rows.len(), "nothing below the keys: {screen}");
+    }
+
+    #[test]
+    fn the_footer_says_when_local_snapshots_may_hold_the_space() {
+        let mut f = fixture();
+        let app = f.app();
+        let plain = render(&app, &f.home);
+        assert!(!plain.contains("Time Machine"), "{plain}");
+        f.probe.snapshots = Some(attic_core::suggestions::LocalSnapshots {
+            count: 3,
+            oldest: f.ctx.now - 2 * 86_400,
+        });
+        let app = f.app();
+        let screen = render(&app, &f.home);
+        // The sentence wraps with the rest of the footer, so look at it
+        // with the line breaks and padding gone.
+        let flat = screen.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains("3 local Time Machine snapshots, the oldest 2 days old. Deleted space may not come back until macOS thins them."),
+            "{screen}"
+        );
+        assert!(
+            screen.contains("Moving to the Trash frees space"),
+            "{screen}"
+        );
+        assert!(screen.contains("q quit"), "keys stay visible: {screen}");
     }
 
     #[test]

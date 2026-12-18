@@ -6,10 +6,12 @@ use std::os::unix::ffi::OsStrExt;
 use attic_core::inventory::{Kind, Store};
 use attic_core::kernel::{AtticError, Config, Paths, Result, age, human, load_config, roots};
 use attic_core::suggestions::{
-    Probe, SkipReason, Skipped, Suggestion, Suggestions, Warning, suggest, suggest_explained,
+    LocalSnapshots, Probe, SkipReason, Skipped, Suggestion, Suggestions, Warning, suggest,
+    suggest_explained,
 };
 use serde_json::{Value, json};
 
+use crate::commands::snapshot_notice;
 use crate::tui::ui::display_path;
 
 /// How the list is printed.
@@ -92,9 +94,19 @@ fn print(
             Vec::new(),
         )
     };
+    let snapshots = probe.local_snapshots();
     let text = match opts.format {
-        Format::Text => text(&found, &skipped, &paths.home, opts.explain),
-        Format::Json => format!("{}\n", json_document(&found, &skipped, opts.explain)),
+        Format::Text => text(
+            &found,
+            &skipped,
+            &paths.home,
+            opts.explain,
+            snapshots.map(|s| snapshot_notice(&s, now)),
+        ),
+        Format::Json => format!(
+            "{}\n",
+            json_document(&found, &skipped, opts.explain, snapshots.map(|s| (s, now)))
+        ),
     };
     match out.write_all(text.as_bytes()) {
         // `attic suggest | head` closes the pipe early; that is not a failure.
@@ -103,7 +115,13 @@ fn print(
     }
 }
 
-fn text(found: &Suggestions, skipped: &[Skipped], home: &std::path::Path, explain: bool) -> String {
+fn text(
+    found: &Suggestions,
+    skipped: &[Skipped],
+    home: &std::path::Path,
+    explain: bool,
+    notice: Option<String>,
+) -> String {
     let mut out = String::new();
     if found.items.is_empty() {
         out.push_str("Nothing to suggest.\n");
@@ -117,6 +135,9 @@ fn text(found: &Suggestions, skipped: &[Skipped], home: &std::path::Path, explai
         }
     }
     out.push_str(&format!("Could free {}\n", human(found.total)));
+    if let Some(notice) = notice {
+        out.push_str(&format!("{notice}\n"));
+    }
     skipped_lines(&mut out, skipped, home);
     out
 }
@@ -218,11 +239,19 @@ fn warning_name(w: Warning) -> &'static str {
     }
 }
 
-fn json_document(found: &Suggestions, skipped: &[Skipped], explain: bool) -> Value {
+fn json_document(
+    found: &Suggestions,
+    skipped: &[Skipped],
+    explain: bool,
+    snapshots: Option<(LocalSnapshots, i64)>,
+) -> Value {
     let mut doc = json!({
         "total": found.total,
         "items": found.items.iter().map(|s| json_item(s, explain)).collect::<Vec<_>>(),
     });
+    if let Some((s, now)) = snapshots {
+        doc["local_snapshots"] = json!({"count": s.count, "oldest_days": s.oldest_days(now)});
+    }
     if explain {
         doc["skipped"] = skipped.iter().map(json_skipped).collect();
     }
@@ -366,14 +395,15 @@ mod tests {
             total: 1_000,
             items: vec![parent],
         };
-        let doc = json_document(&found, &[], false);
+        let doc = json_document(&found, &[], false, None);
+        assert!(doc.get("local_snapshots").is_none());
         assert_eq!(doc["total"], 1_000);
         let top = &doc["items"][0];
         assert_eq!(top["warnings"], json!(["unsaved_repo", "library_bundle"]));
         assert_eq!(top["rebuildable"], true);
         assert_eq!(top["nested"][0]["path"], "/h/repo/target");
         assert_eq!(top["nested"][0]["size"], 400);
-        let line = text(&found, &[], std::path::Path::new("/h"), false);
+        let line = text(&found, &[], std::path::Path::new("/h"), false, None);
         // The `!` has its own column before the path, so a long path that
         // wraps on a narrow terminal cannot push the warning out of sight.
         let first = line.lines().next().unwrap();
@@ -391,6 +421,50 @@ mod tests {
         assert!(line.ends_with("Could free 1 kB\n"), "{line}");
     }
 
+    fn snapshots() -> LocalSnapshots {
+        LocalSnapshots {
+            count: 2,
+            oldest: 1_000,
+        }
+    }
+
+    #[test]
+    fn text_says_when_local_snapshots_may_hold_the_space() {
+        let mut f = fixture();
+        let plain = render(&f, opts(Format::Text));
+        assert!(!plain.contains("Time Machine"), "{plain}");
+        f.probe.snapshots = Some(LocalSnapshots {
+            oldest: f.ctx.now - 3 * 86_400,
+            ..snapshots()
+        });
+        let out = render(&f, opts(Format::Text));
+        let lines: Vec<&str> = out.lines().collect();
+        let free = lines
+            .iter()
+            .position(|l| l.starts_with("Could free "))
+            .unwrap();
+        assert!(
+            lines[free + 1].starts_with("2 local Time Machine snapshots, the oldest 3 days old."),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn json_has_local_snapshots_only_when_there_are_some() {
+        let mut f = fixture();
+        let none: Value = serde_json::from_str(&render(&f, opts(Format::Json))).unwrap();
+        assert!(none.get("local_snapshots").is_none(), "{none}");
+        f.probe.snapshots = Some(LocalSnapshots {
+            oldest: f.ctx.now - 3 * 86_400 - 60,
+            ..snapshots()
+        });
+        let some: Value = serde_json::from_str(&render(&f, opts(Format::Json))).unwrap();
+        assert_eq!(
+            some["local_snapshots"],
+            json!({"count": 2, "oldest_days": 3})
+        );
+    }
+
     #[test]
     fn a_path_that_is_not_utf8_gets_its_bytes_and_valid_json() {
         let bad = PathBuf::from(OsStr::from_bytes(b"/h/caf\xe9"));
@@ -403,6 +477,7 @@ mod tests {
             },
             &[],
             false,
+            None,
         )
         .to_string();
         let back: Value = serde_json::from_str(&doc).unwrap();
