@@ -154,15 +154,21 @@ restart the app.
 > to the Trash and put it back later.
 
 A symlink inside a folder you delete is removed, never followed, so what it
-points at is untouched. A very large folder can take a while, and the screen
-waits until it is done: there is no progress and no cancel.
+points at is untouched. A very large folder shows a counter
+while it goes (files removed of about how many). Esc stops it: what was already
+removed stays removed, the rest is still there, and the ledger gets a second
+`stopped` line with how many files went and how many there were.
 
 ### The record
 
 Every delete for good is written to `~/Library/Logs/attic/deletions.log`
 before it happens: the time, the path, the number of files and the bytes, one
-line each. If attic cannot write that line, it deletes nothing. The system
-log also gets a line with the file count and the size, without the path.
+line each. If attic cannot write that line, it deletes nothing. When the file
+reaches 1 MiB (about five thousand deletes) attic moves it to
+`deletions.log.1`, replacing the older copy there, so about two files of
+history are kept. Copy `deletions.log.1` somewhere else if you want the
+older record. The system log also gets a line with the file count and the
+size, without the path.
 
 ## Notifications
 
@@ -225,7 +231,8 @@ unified logging. Read them in Console.app, or in a terminal:
 > [!NOTE]
 > macOS does not keep `debug` messages from `syslog`, so `debug` lines reach
 > the log file only. To investigate a problem, set `log_level = "debug"`, wait
-> a few seconds and read the file. No restart is needed.
+> a few seconds and read the file, or follow it live with
+> `tail -f ~/Library/Logs/attic/*.log`. No restart is needed.
 
 ## Troubleshooting
 

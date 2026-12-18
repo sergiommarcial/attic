@@ -108,3 +108,15 @@ stateDiagram-v2
 ## Open questions
 
 None.
+
+## Update 2026-12-18: `debug` stays in the log file
+
+Issue #21 asked whether `debug` should reach the system log too, by moving
+from `syslog(3)` to `os_log`. Decision: no, keep `syslog` and document it.
+macOS holds `debug`-level messages in memory only, whichever API wrote them,
+unless a logging profile turns persistence on, so `os_log` would not make
+`log show` list them. What it would add is an FFI dependency and a second way
+to write a line, to reach a stream (`log stream --level debug`) that the log
+file already gives with `tail -f`. The usage guide now says how to follow the
+file live. Revisit if attic ever ships an app bundle (clicking a notification
+needs one anyway), where `os_log` comes with the territory.

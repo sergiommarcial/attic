@@ -184,11 +184,14 @@ what you delete is removed, never followed.
 > [!NOTE]
 > Every delete for good is first written to `~/Library/Logs/attic/deletions.log`
 > with its time, path and size. If that file can't be written, nothing is
-> deleted. The system log gets a line with the file count and size, without
-> the path.
+> deleted. At 1 MiB (about five thousand deletes) the file is moved to
+> `deletions.log.1`, replacing the older copy, so about two files of history
+> are kept; copy `.1` elsewhere if you want the older record. The system log
+> gets a line with the file count and size, without the path.
 
-A very large folder can take a while, and the screen waits until it is done:
-there is no progress and no cancel.
+A very large folder shows a counter while it goes (files removed of about how
+many), and Esc stops it. What was already removed stays removed, the rest is
+still there, and the ledger gets a second line saying how far it got.
 
 ## Scripting
 
@@ -332,7 +335,7 @@ about a fifth, and a single huge folder doesn't get faster.
   macOS lost file system events, so a folder that keeps the service busy
   shows up there.
 - `~/Library/Logs/attic/deletions.log`: one line for every delete for good,
-  written before it happens.
+  written before it happens. At 1 MiB it becomes `deletions.log.1`.
 - The system log: the service also writes its warnings and a few notices
   (started, first scan done, restarting, config problems) to macOS unified
   logging, without folder names. Read them in Console.app, or with
@@ -359,8 +362,8 @@ cargo uninstall attic
 ```
 
 > [!NOTE]
-> `~/Library/Logs/attic` also holds `deletions.log`, the record of anything
-> you deleted for good. Keep that file if you want the record.
+> `~/Library/Logs/attic` also holds `deletions.log` and `deletions.log.1`, the
+> record of anything you deleted for good. Keep them if you want the record.
 
 ## Development
 
