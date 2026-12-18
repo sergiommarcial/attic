@@ -289,11 +289,10 @@ pub fn assess(item: &mut Suggestion, home: &Path, now: i64, probe: &dyn Probe) {
     if item.idle_days < RECENT_DAYS {
         item.warnings.push(Warning::RecentlyUsed);
     }
-    item.rebuildable |= item
-        .path
-        .file_name()
-        .is_some_and(|n| REBUILDABLE_NAMES.iter().any(|r| n == OsStr::new(r)))
-        || item.path.starts_with(home.join("Library/Caches"));
+    item.rebuildable |= item.path.ancestors().any(|a| {
+        a.file_name()
+            .is_some_and(|n| REBUILDABLE_NAMES.iter().any(|r| n == OsStr::new(r)))
+    }) || item.path.starts_with(home.join("Library/Caches"));
 }
 
 fn is_library(path: &Path, home: &Path) -> bool {

@@ -213,6 +213,33 @@ fn rebuildable_set() {
     assert!(!rebuildable.contains(&Path::new("/h/plain")));
 }
 
+#[test]
+fn something_inside_a_rebuildable_folder_is_rebuildable_too() {
+    let entries = [
+        file("/h/q/node_modules/pkg/big.bin", 2 * GB, 100),
+        file("/h/q/.venv/lib/big.so", 2 * GB, 100),
+        file("/h/q/src/__pycache__/big.pyc", 2 * GB, 100),
+        file("/h/q/notes/big.bin", 2 * GB, 100),
+        file("/h/q/old_node_modules_backup/big.bin", 2 * GB, 100),
+    ];
+    let s = run(&entries, &FakeProbe::default(), 20);
+    let mut rebuildable: Vec<_> = s
+        .items
+        .iter()
+        .filter(|i| i.rebuildable)
+        .map(|i| i.path.to_string_lossy().into_owned())
+        .collect();
+    rebuildable.sort();
+    assert_eq!(
+        rebuildable,
+        [
+            "/h/q/.venv/lib/big.so",
+            "/h/q/node_modules/pkg/big.bin",
+            "/h/q/src/__pycache__/big.pyc",
+        ]
+    );
+}
+
 struct Counting(Cell<usize>);
 
 impl Probe for Counting {
