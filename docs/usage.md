@@ -154,8 +154,10 @@ restart the app.
 > to the Trash and put it back later.
 
 A symlink inside a folder you delete is removed, never followed, so what it
-points at is untouched. A very large folder can take a while, and the screen
-waits until it is done: there is no progress and no cancel.
+points at is untouched. A very large folder shows a counter
+while it goes (files removed of about how many). Esc stops it: what was already
+removed stays removed, the rest is still there, and the ledger gets a second
+`stopped` line with how many files went and how many there were.
 
 ### The record
 

@@ -1,9 +1,11 @@
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::ops::ControlFlow;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use attic_core::cleanup::{
-    DeleteOutcome, LEDGER_MAX_BYTES, Refusal, Scope, delete_permanently, refusal,
+    DeleteOutcome, DeleteProgress, LEDGER_MAX_BYTES, Ledger, Refusal, Scope, delete_permanently,
+    refusal,
 };
 use attic_core::inventory::{Entry, Flags, Kind, Store, full_scan};
 use attic_core::kernel::{AtticError, Config};
@@ -17,6 +19,7 @@ struct Fixture {
     roots: Vec<PathBuf>,
     ledger: PathBuf,
     store: Store,
+    cfg: Config,
 }
 
 impl Fixture {
@@ -41,6 +44,7 @@ impl Fixture {
             roots: vec![home.clone()],
             home,
             store,
+            cfg,
             _dir: dir,
         }
     }
@@ -57,11 +61,60 @@ impl Fixture {
         path: &Path,
         warnings: &[Warning],
     ) -> attic_core::kernel::Result<DeleteOutcome> {
+        self.delete_watched(path, warnings, &mut |_| ControlFlow::Continue(()))
+    }
+
+    fn delete_watched(
+        &mut self,
+        path: &Path,
+        warnings: &[Warning],
+        watch: &mut dyn FnMut(DeleteProgress) -> ControlFlow<()>,
+    ) -> attic_core::kernel::Result<DeleteOutcome> {
         let scope = Scope {
             home: &self.home,
             roots: &self.roots,
         };
-        delete_permanently(&mut self.store, path, &scope, warnings, &self.ledger, NOW)
+        delete_permanently(
+            &mut self.store,
+            path,
+            &scope,
+            warnings,
+            Ledger {
+                path: &self.ledger,
+                now: NOW,
+            },
+            &self.cfg,
+            watch,
+        )
+    }
+
+    /// `folders` folders under `home/bulk`, each with `per` small files, and a
+    /// rescan so the store knows them.
+    fn add_bulk(&mut self, folders: usize, per: usize) {
+        for d in 0..folders {
+            let dir = self.home.join(format!("bulk/d{d}"));
+            fs::create_dir_all(&dir).unwrap();
+            for i in 0..per {
+                fs::write(dir.join(format!("f{i}.txt")), "x").unwrap();
+            }
+        }
+        let home = self.home.clone();
+        full_scan(&mut self.store, &[home], &self.cfg, &mut |_| {}).unwrap();
+    }
+
+    /// The store agrees with a fresh scan of the disk for these paths.
+    fn assert_store_matches_disk(&self, paths: &[&Path]) {
+        let mut fresh = Store::open_in_memory().unwrap();
+        full_scan(&mut fresh, &self.roots, &self.cfg, &mut |_| {}).unwrap();
+        for path in paths {
+            let (have, want) = (self.store.get(path).unwrap(), fresh.get(path).unwrap());
+            assert_eq!(
+                have.map(|e| (e.size, e.files)),
+                want.map(|e| (e.size, e.files)),
+                "{}",
+                path.display()
+            );
+        }
     }
 
     fn ledger_text(&self) -> String {
@@ -191,6 +244,101 @@ fn a_rotation_that_fails_still_records_the_delete() {
     let text = f.ledger_text();
     assert!(text.starts_with("older\n"), "the ledger kept growing");
     assert!(text.contains("\tdelete\t"), "and the delete is on record");
+}
+
+#[test]
+fn progress_is_reported_as_files_go() {
+    let mut f = Fixture::new();
+    f.add_bulk(6, 100);
+    let mut seen = Vec::new();
+    let outcome = f
+        .delete_watched(&f.home.join("bulk"), &[], &mut |p| {
+            seen.push(p.files);
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+    assert!(matches!(outcome, DeleteOutcome::Deleted { files, .. } if files >= 600));
+    assert!(seen.len() >= 2, "{seen:?}");
+    assert!(seen.windows(2).all(|w| w[0] < w[1]), "grows: {seen:?}");
+    assert!(*seen.last().unwrap() <= 600, "{seen:?}");
+    assert!(!f.home.join("bulk").exists());
+    assert!(f.store.get(&f.home.join("bulk")).unwrap().is_none());
+}
+
+#[test]
+fn stopping_leaves_the_rest_and_the_store_matches_the_disk() {
+    let mut f = Fixture::new();
+    f.add_bulk(6, 100);
+    let bulk = f.home.join("bulk");
+    let outcome = f
+        .delete_watched(&bulk, &[], &mut |_| ControlFlow::Break(()))
+        .unwrap();
+    let DeleteOutcome::Stopped { removed, of } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(removed > 0 && removed < of, "{removed} of {of}");
+    assert!(bulk.exists(), "what was not reached is still there");
+    let left = walkdir_files(&bulk);
+    assert_eq!(left, of - removed, "the count says what is gone");
+    f.assert_store_matches_disk(&[&f.home, &bulk]);
+    assert!(f.home.join("keep/c.bin").exists(), "a sibling stays");
+}
+
+fn walkdir_files(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_dir() {
+                walkdir_files(&e.path())
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
+#[test]
+fn a_stopped_delete_adds_a_second_ledger_line() {
+    let mut f = Fixture::new();
+    f.add_bulk(6, 100);
+    f.delete_watched(&f.home.join("bulk"), &[], &mut |_| ControlFlow::Break(()))
+        .unwrap();
+    let text = f.ledger_text();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[0].contains("\tdelete\t"), "{text}");
+    assert!(
+        lines[1].starts_with(&format!("{NOW}\tstopped\t{:?}\t", f.home.join("bulk"))),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_delete_that_fails_partway_catches_the_store_up_and_says_so_in_the_ledger() {
+    let mut f = Fixture::new();
+    let outer = f.home.join("outer");
+    let locked = outer.join("locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(outer.join("ok.bin"), vec![1u8; 100_000]).unwrap();
+    fs::write(locked.join("stuck.bin"), vec![1u8; 100_000]).unwrap();
+    let home = f.home.clone();
+    full_scan(&mut f.store, &[home], &f.cfg, &mut |_| {}).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let result = f.delete(&outer, &[]);
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(matches!(result, Err(AtticError::Io { .. })), "{result:?}");
+    assert!(locked.join("stuck.bin").exists());
+    assert!(!outer.join("ok.bin").exists(), "what could go, went");
+    f.assert_store_matches_disk(&[&f.home, &outer, &locked]);
+    let text = f.ledger_text();
+    assert_eq!(text.lines().count(), 2, "{text}");
+    assert!(
+        text.lines().nth(1).unwrap().contains("\tstopped\t"),
+        "{text}"
+    );
 }
 
 #[test]

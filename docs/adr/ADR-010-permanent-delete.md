@@ -136,8 +136,8 @@ stateDiagram-v2
 - A mistake cannot be undone. The typed name, the refusals and the ledger are
   what stand between a slip and a lost folder; "Put Back" does not exist for
   this path.
-- `D` on a very large folder blocks the screen until `remove_dir_all`
-  returns. There is no progress or cancel. Not built.
+- `D` on a very large folder used to block the screen until `remove_dir_all`
+  returned. Fixed 2026-12-18 (issue #19), see the second update at the end.
 - The check and the delete are separate steps, so a path can change between
   them (a race with another program). The check re-reads the symlink state
   right before the delete; it cannot close the gap fully.
@@ -184,3 +184,66 @@ Rejected: an age limit (the ledger is a safety record, and age is not what
 bounds the disk), and keeping every rotated file (unbounded again, only
 slower). Anyone who wants the older record copies `.1` before the next
 rotation.
+
+## Update 2026-12-18: progress and stop
+
+Issue #19. `delete_permanently` no longer calls `fs::remove_dir_all`. It lists
+the tree breadth first, unlinks files (symlinks are unlinked, never followed),
+then removes the folders deepest first, and every 64 removals it calls a
+`watch` closure with the count so far. The TUI passes a closure that redraws a
+counter at most every 100 ms and checks for `Esc` without blocking; `Esc`
+makes the closure return `Break` and the walk ends as `DeleteOutcome::Stopped
+{ removed, of }`. `of` is the file count the store held when the delete began,
+so the counter says "about".
+
+A stop and a failure partway leave the store behind the disk. `cleanup` rescans
+that folder with `scan_subtree` and `replace_subtree` (or `remove_subtree` if
+it is gone) before it returns, so the screen is right at once and the service
+has nothing to repair. The ledger keeps its first line, written before the
+delete; a stop adds a second one, `stopped`, with the path and both counts. That
+second line is best effort and never rotates the file: the delete is already on
+record.
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant T as TUI
+  participant C as cleanup
+  participant D as Disk
+  participant S as Store
+  U->>T: type the name, Enter
+  T->>C: delete_permanently(watch)
+  C->>C: checks, ledger line
+  loop every 64 removals
+    C->>D: unlink files, remove folders
+    C->>T: watch(progress)
+    T->>U: redraw counter
+    U-->>T: Esc (a race: may land after the last file)
+    T-->>C: Break
+  end
+  C->>D: rescan the folder
+  C->>S: replace_subtree or remove_subtree
+  C-->>T: Deleted or Stopped
+```
+
+The states are in `docs/diagrams/contexts/cleanup.md`.
+
+Rejected: a worker thread with a channel (a second database connection and a
+join to get wrong, for no gain: the walk is already the slow part), and a
+fixed time check instead of a count (needs a clock in the loop, and the tests
+would sleep). Rejected: undoing what was deleted on a stop; it cannot be done,
+and the screen says so.
+
+Speed against `fs::remove_dir_all`, same process, fresh tree each run, 16
+runs after a warm-up, median (p90) in ms, release build:
+
+| Case | `remove_dir_all` | `remove_tree` | Ratio |
+|---|---|---|---|
+| typical, 3,030 entries | 90.4 (92.6) | 85.6 (92.8) | x0.95 |
+| stress, 100,100 entries | 3444 (3522) | 3705 (3776) | x1.08 |
+| empty folder | 0.0 (0.1) | 0.0 (0.1) | x1.04 |
+
+The stress case is 0.26 s slower on a 3.4 s delete that now shows a counter.
+Measured with a throwaway test, not kept; `benches/` cannot build this against
+`main` until the new signature is merged.
+

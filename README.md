@@ -189,8 +189,9 @@ what you delete is removed, never followed.
 > are kept; copy `.1` elsewhere if you want the older record. The system log
 > gets a line with the file count and size, without the path.
 
-A very large folder can take a while, and the screen waits until it is done:
-there is no progress and no cancel.
+A very large folder shows a counter while it goes (files removed of about how
+many), and Esc stops it. What was already removed stays removed, the rest is
+still there, and the ledger gets a second line saying how far it got.
 
 ## Scripting
 

@@ -3,19 +3,22 @@
 pub mod app;
 pub mod ui;
 
-use std::time::Duration;
+use std::ops::ControlFlow;
+use std::time::{Duration, Instant};
 
 use attic_core::cleanup::FinderTrasher;
 use attic_core::inventory::{Store, volume_usage};
 use attic_core::kernel::{AtticError, Paths, Result, load_config, now, roots};
 use attic_core::suggestions::{CachedProbe, SystemProbe};
-use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
 
 use crate::commands::agent_loaded;
-use app::{App, Context, Deps, Flow};
+use app::{App, Context, DeleteStatus, Deps, Flow};
 
 /// How often the app checks whether the service changed anything.
 const REFRESH: Duration = Duration::from_secs(5);
+/// The least time between two redraws of a long delete's progress.
+const DELETE_REDRAW: Duration = Duration::from_millis(100);
 /// How long a Spotlight or git answer is reused.
 const PROBE_TTL: Duration = Duration::from_secs(300);
 
@@ -62,10 +65,29 @@ pub fn run(paths: &Paths) -> Result<()> {
                 if let Event::Key(key) = event::read().map_err(terminal_error)?
                     && key.kind == KeyEventKind::Press
                 {
+                    // A long delete calls this every few dozen removals: show
+                    // how far it is and stop when Esc is pressed.
+                    let mut last_draw = Instant::now().checked_sub(DELETE_REDRAW);
+                    let mut watch = |status: &DeleteStatus| {
+                        if last_draw.is_none_or(|t| t.elapsed() >= DELETE_REDRAW) {
+                            last_draw = Some(Instant::now());
+                            let _ = terminal.draw(|f| ui::draw_deleting(f, status));
+                        }
+                        while event::poll(Duration::ZERO).unwrap_or(false) {
+                            if let Ok(Event::Key(key)) = event::read()
+                                && key.kind == KeyEventKind::Press
+                                && key.code == KeyCode::Esc
+                            {
+                                return ControlFlow::Break(());
+                            }
+                        }
+                        ControlFlow::Continue(())
+                    };
                     let mut deps = Deps {
                         store: &mut store,
                         trasher: &trasher,
                         probe: &probe,
+                        watch: &mut watch,
                     };
                     if app.on_key(key.code, &ctx, &mut deps)? == Flow::Quit {
                         return Ok(());
