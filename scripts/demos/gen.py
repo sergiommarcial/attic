@@ -134,6 +134,8 @@ UI_TEXT = {
     "delete prompt": "Enter: delete · Esc: cancel",
     "deleted message start": "Deleted for good: ",
     "deleted message end": "files). It cannot be undone.",
+    "progress title": "Deleting for good…",
+    "progress stop hint": "Esc stops. What is already deleted stays deleted.",
     "notification title": "attic",
     "notification body": "could be freed. Run attic to review.",
 }
@@ -327,6 +329,18 @@ def confirm_delete(path, size, files, name, typed):
     ]
 
 
+def progress(path, files, of):
+    """The screen while a delete for good runs. It replaces the whole screen."""
+    return dialog([
+        (UI_TEXT["progress title"], True, FG),
+        ("", False, FG),
+        (path, False, FG),
+        (f"{files} of about {of} files", False, FG),
+        ("", False, FG),
+        (UI_TEXT["progress stop hint"], False, FG),
+    ])
+
+
 def message(text_):
     return [(l, False, FG) for l in wrap(text_, 78)] + [("", False, FG), (UI_TEXT["message footer"], False, DIM)]
 
@@ -445,6 +459,9 @@ def scene_delete():
     for n in (4, 8, len(name)):
         f.append((0.45, app(dict(s0, dialog=confirm_delete(path, "3.4 GB", "41208", name, name[:n]))), "Type the name of the item."))
     f.append((1.4, app(dict(s0, dialog=confirm_delete(path, "3.4 GB", "41208", name, name), key="Enter")), "Enter deletes it. There is no Trash and no Put Back."))
+    cap3 = "A long delete shows where it is. Esc stops it; what is gone stays gone."
+    f.append((0.9, progress(path, 12800, 41208), cap3))
+    f.append((0.9, progress(path, 31200, 41208), cap3))
     msg = f"{UI_TEXT['deleted message start']}{path} (3.4 GB, 41208 {UI_TEXT['deleted message end']}"
     f.append((2.8, app(dict(s0, dialog=message(msg))), "Every delete is first written to ~/Library/Logs/attic/deletions.log."))
     after = dict(
