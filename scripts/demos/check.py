@@ -10,6 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCES = [
     "crates/attic/src/tui/ui.rs",
     "crates/attic/src/tui/app.rs",
+    "crates/attic/src/tui/help.rs",
     "crates/attic-core/src/alerts/policy.rs",
     "crates/attic-core/src/service/runner.rs",
 ]

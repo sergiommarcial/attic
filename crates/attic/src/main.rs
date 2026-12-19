@@ -29,10 +29,10 @@ enum Command {
     Status,
     /// Print what could be cleaned, without the terminal app.
     Suggest {
-        /// Print one JSON document instead of text.
+        /// Print one JSON document instead of text (beta: fields may change in a minor release).
         #[arg(long)]
         json: bool,
-        /// Show each item's rank score, and list the big candidates left out and why.
+        /// Show each item's rank score, and list the big candidates left out and why (beta).
         #[arg(long)]
         explain: bool,
         /// The most top-level items to list.
@@ -129,6 +129,23 @@ mod tests {
             .unwrap();
         let help = explain.get_help().unwrap().to_string();
         assert!(help.contains("left out"), "{help}");
+    }
+
+    #[test]
+    fn the_beta_flags_say_so_in_their_help_and_nothing_else_does() {
+        use clap::CommandFactory;
+        let cmd = Cli::command();
+        let suggest = cmd.find_subcommand("suggest").unwrap();
+        let marked: Vec<String> = suggest
+            .get_arguments()
+            .filter(|a| a.get_help().is_some_and(|h| h.to_string().contains("beta")))
+            .map(|a| a.get_id().to_string())
+            .collect();
+        assert_eq!(marked, ["json", "explain"]);
+        for sub in cmd.get_subcommands() {
+            let about = sub.get_about().map(|a| a.to_string()).unwrap_or_default();
+            assert!(!about.contains("beta"), "{about}");
+        }
     }
 
     #[test]

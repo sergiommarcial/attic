@@ -211,7 +211,7 @@ fn text_line(
         format!("  {}", tags.join(" "))
     };
     let tags = match s.known {
-        Some(k) => format!("{tags}  ({})", k.label),
+        Some(k) => format!("{tags}  {}", k.shown_label()),
         None => tags,
     };
     let mark = if s.warnings.is_empty() { ' ' } else { '!' };
@@ -366,7 +366,7 @@ mod tests {
         };
         let line = text(&found, &[], std::path::Path::new("/h"), false, None);
         assert!(
-            line.contains("rebuildable  (Xcode build output)\n"),
+            line.contains("rebuildable  Xcode build output (beta)\n"),
             "{line}"
         );
         let doc = json_document(&found, &[], false, None);

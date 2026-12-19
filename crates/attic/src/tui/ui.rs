@@ -15,7 +15,6 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::app::{App, Focus, Row, Sort, View};
 
 const BAR_CELLS: usize = 20;
-const KEYS: &str = "↑↓ move · Tab switch list · Enter open · Backspace back · s sort · c clean · u unreadable · q quit";
 /// The least room a path gets before the columns beside it give way.
 const MIN_PATH_CELLS: usize = 24;
 const FOOTER_NOTE: &str = "Moving to the Trash frees space once the Trash is emptied.";
@@ -37,7 +36,8 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
     // more when the screen is narrow, so no text is cut off.
     let width = frame.area().width;
     let banner_lines: u16 = app.banners.iter().map(|b| wrapped_lines(b, width)).sum();
-    let footer_height = wrapped_lines(&note, width) + wrapped_lines(KEYS, width);
+    let keys = super::help::footer_keys();
+    let footer_height = wrapped_lines(&note, width) + wrapped_lines(keys, width);
     let [banners, disk, main, footer] = Layout::vertical([
         Constraint::Length(banner_lines),
         Constraint::Length(2),
@@ -67,7 +67,7 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
         _ => draw_overview(frame, app, home, main),
     }
     frame.render_widget(
-        Paragraph::new(vec![Line::from(note), Line::from(KEYS)]).wrap(Wrap { trim: true }),
+        Paragraph::new(vec![Line::from(note), Line::from(keys)]).wrap(Wrap { trim: true }),
         footer,
     );
 
@@ -125,6 +125,7 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
             lines.push(Line::from("Enter: delete · Esc: cancel"));
             dialog(frame, lines);
         }
+        View::Legend => legend(frame),
         View::Message(text) => {
             let mut lines: Vec<Line> = text.lines().map(Line::from).collect();
             lines.push(Line::from(""));
@@ -135,11 +136,45 @@ pub fn draw(frame: &mut Frame, app: &App, home: &Path) {
     }
 }
 
+/// The `?` screen: the keys, the tags and the notes, from `help.rs`, over
+/// the whole terminal. What does not fit a short terminal is cut off.
+fn legend(frame: &mut Frame) {
+    use super::help::{BETA, COULD_FREE, KEYS, TAGS};
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let mut lines = vec![Line::styled("Keys", bold)];
+    for k in &KEYS {
+        lines.push(Line::from(format!("  {:<12} {}", k.keys, k.does)));
+    }
+    lines.push(Line::styled("On a suggestion's row", bold));
+    for t in &TAGS {
+        lines.push(Line::from(format!("  {:<12} {}", t.name, t.means)));
+    }
+    lines.push(Line::styled("Could free", bold));
+    for note in COULD_FREE {
+        lines.push(Line::from(format!("  {note}")));
+    }
+    lines.push(Line::styled("Beta", bold));
+    lines.push(Line::from(format!(
+        "  {} may change in a minor release.",
+        BETA.join(", ")
+    )));
+    let area = frame.area();
+    frame.render_widget(Clear, area);
+    frame.render_widget(
+        Paragraph::new(lines).wrap(Wrap { trim: false }).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title("Help · any key closes"),
+        ),
+        area,
+    );
+}
+
 /// What a well-known folder is, and what to know before cleaning it.
 fn known_lines(known: &Option<attic_core::suggestions::KnownJunk>) -> Vec<Line<'static>> {
     known
         .iter()
-        .flat_map(|k| [Line::from(k.label), Line::from(k.hint)])
+        .flat_map(|k| [Line::from(k.shown_label()), Line::from(k.hint)])
         .collect()
 }
 
@@ -750,6 +785,59 @@ mod tests {
     }
 
     #[test]
+    fn the_legend_fits_80_by_24_and_explains_every_section() {
+        let f = fixture();
+        let mut app = f.app();
+        app.view = crate::tui::app::View::Legend;
+        let screen = render_at(&app, &f.home, 80, 24);
+        for key in crate::tui::help::KEYS {
+            assert!(screen.contains(key.keys), "key row {}: {screen}", key.keys);
+            assert!(screen.contains(key.does), "{}: {screen}", key.does);
+        }
+        for tag in crate::tui::help::TAGS {
+            assert!(
+                screen.contains(tag.name) && screen.contains(tag.means),
+                "{screen}"
+            );
+        }
+        for note in crate::tui::help::COULD_FREE {
+            assert!(screen.contains(note), "{note}: {screen}");
+        }
+        // The beta line wraps, so look at it with the breaks and padding gone.
+        let flat = screen
+            .replace('│', " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(flat.contains("may change in a minor release."), "{screen}");
+        assert!(screen.contains("Help · any key closes"), "{screen}");
+    }
+
+    #[test]
+    fn the_footer_with_the_help_hint_fits_80_columns_in_two_lines() {
+        let f = fixture();
+        let app = f.app();
+        let screen = render_at(&app, &f.home, 80, 24);
+        assert!(screen.contains("? help"), "{screen}");
+        let hint = crate::tui::help::footer_keys();
+        assert!(wrapped_lines(hint, 80) <= 2, "{hint}");
+        assert!(!screen.contains("Help · any key closes"));
+    }
+
+    #[test]
+    fn every_tag_a_suggestion_row_can_draw_has_a_legend_row() {
+        let wide = row_text(
+            &row("~/old/a.bin", true, true, 800),
+            "/h".as_ref(),
+            120,
+            Focus::Suggestions,
+        );
+        for tag in crate::tui::help::TAGS {
+            assert!(wide.contains(tag.name), "{} is not drawn: {wide}", tag.name);
+        }
+    }
+
+    #[test]
     fn the_dialogs_say_what_a_known_folder_is() {
         let f = fixture();
         let known = attic_core::suggestions::known_junk(
@@ -767,6 +855,7 @@ mod tests {
         };
         let screen = render(&app, &f.home);
         assert!(screen.contains("Xcode build output"), "{screen}");
+        assert!(screen.contains("Xcode build output (beta)"), "{screen}");
         assert!(screen.contains("Xcode builds it again."), "{screen}");
         app.view = crate::tui::app::View::ConfirmDelete {
             target: f.home.join("Library/Developer/Xcode/DerivedData"),
