@@ -133,6 +133,24 @@ formula points at it.
   notarized, and it does not keep Full Disk Access across an upgrade (that
   needs the signed binary, Task 5b).
 
+## Update 2026-12-19, later: what the first real run found
+
+The v0.5.1 release built and installed both bottles, then failed at the upload:
+`gh release upload` ran from a temporary folder that is not a clone, and `gh`
+could not tell which repository it was in. The tap job did what it was built
+for: it ran anyway, and the formula went out without bottles, so installs kept
+compiling. A rerun of the failed legs cannot repair that, because a rerun uses
+the workflow file at the tag.
+
+Changes: every job that calls `gh` sets `GH_REPO`; a preflight step reads the
+release before the build starts, so a missing release or token fails in
+seconds, not after the build; and the tap job's "keep only the bottles whose
+asset has the JSON's hash" logic moved from inline shell into
+`scripts/collect-bottles.sh`, tested in `scripts/test-release-scripts.sh` against
+stand-ins for `gh` and `curl` (a tampered asset, a missing one, no bottles, a
+failing `gh`). The upload and the tap job with real bottles are exercised by the
+next tag.
+
 ```mermaid
 sequenceDiagram
     participant O as Owner

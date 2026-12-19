@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tests check-tag.sh, bottle-block.sh and render-formula.sh. Run: sh scripts/test-release-scripts.sh
+# Tests check-tag.sh, bottle-block.sh, collect-bottles.sh and render-formula.sh. Run: sh scripts/test-release-scripts.sh
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -128,6 +128,96 @@ without=$(printf '%s\n' "$withb" | awk '/^  bottle do$/ {skip=1} !skip {print} /
 if [ "$without" = "$plain" ]; then pass; else fail "a bottled formula differs from the plain one only by the block"; fi
 expect_fail sh "$render" -b "$tmp/root.json" v0.1.0 "$sha"
 expect_fail sh "$render" -b "$tmp/missing.json" v0.1.0 "$sha"
+
+# --- collect-bottles.sh: only bottles whose release asset has the JSON's hash ---
+collect="$here/collect-bottles.sh"
+rel="$tmp/release"
+stubs="$tmp/stubs"
+mkdir -p "$rel" "$stubs"
+# gh and curl serve $REL as the release; REL_FAIL=1 makes gh fail like an API error.
+cat > "$stubs/gh" <<'STUB'
+#!/bin/sh
+[ -z "${REL_FAIL-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+case "$1 $2" in
+    "release view") ls "$REL" | grep '\.bottle\.json$' || true ;;
+    "release download")
+        shift 3
+        pattern=""; dir=""
+        while [ "$#" -gt 0 ]; do
+            case $1 in
+                --pattern) pattern=$2; shift ;;
+                --dir) dir=$2; shift ;;
+            esac
+            shift
+        done
+        cp "$REL/$pattern" "$dir/$pattern" ;;
+    *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+STUB
+cat > "$stubs/curl" <<'STUB'
+#!/bin/sh
+out=""; url=""
+while [ "$#" -gt 0 ]; do
+    case $1 in
+        -o) out=$2; shift ;;
+        -*) ;;
+        *) url=$1 ;;
+    esac
+    shift
+done
+case $url in
+    "https://github.com/sergiommarcial/attic/releases/download/v0.1.0/"*) ;;
+    *) exit 22 ;;
+esac
+file=${url##*/}
+[ -f "$REL/$file" ] || exit 22
+cp "$REL/$file" "$out"
+STUB
+chmod +x "$stubs/gh" "$stubs/curl"
+
+# release_bottle TAG CONTENT: a tarball and the JSON that describes it
+release_bottle() {
+    printf '%s' "$2" > "$rel/attic-0.1.0.$1.bottle.tar.gz"
+    hash=$(shasum -a 256 "$rel/attic-0.1.0.$1.bottle.tar.gz" | cut -d' ' -f1)
+    bottle_json "$rel/attic-0.1.0.$1.bottle.json" "$1" "$hash"
+}
+run_collect() { REL="$rel" PATH="$stubs:$PATH" sh "$collect" v0.1.0 "$tmp/collected"; }
+fresh_dir() { rm -rf "${tmp:?}/collected"; mkdir "$tmp/collected"; }
+
+release_bottle arm64_tahoe "tahoe bytes"
+release_bottle arm64_sequoia "sequoia bytes"
+fresh_dir
+expect_ok run_collect
+if [ "$(wc -l < "$tmp/out" | tr -d ' ')" = 2 ] && grep -q 'sequoia' "$tmp/out" && grep -q 'tahoe' "$tmp/out"; then pass; else fail "both good bottles are kept"; cat "$tmp/out"; fi
+# the paths it prints feed render-formula.sh
+set --
+while read -r f; do set -- "$@" -b "$f"; done < "$tmp/out"
+expect_ok sh "$render" "$@" v0.1.0 "$sha"
+if grep -qx '  bottle do' "$tmp/out"; then pass; else fail "collected bottles reach the formula"; fi
+
+printf 'tampered' > "$rel/attic-0.1.0.arm64_tahoe.bottle.tar.gz"
+fresh_dir
+expect_ok run_collect
+if [ "$(wc -l < "$tmp/out" | tr -d ' ')" = 1 ] && grep -q 'sequoia' "$tmp/out"; then pass; else fail "a hash mismatch leaves that bottle out"; cat "$tmp/out"; fi
+if grep -q 'warning.*arm64_tahoe' "$tmp/err"; then pass; else fail "a hash mismatch is reported"; fi
+
+release_bottle arm64_tahoe "tahoe bytes"
+rm "$rel/attic-0.1.0.arm64_sequoia.bottle.tar.gz"
+fresh_dir
+expect_ok run_collect
+if [ "$(wc -l < "$tmp/out" | tr -d ' ')" = 1 ] && grep -q 'tahoe' "$tmp/out"; then pass; else fail "a missing asset leaves that bottle out"; cat "$tmp/out"; fi
+if grep -q 'warning.*arm64_sequoia' "$tmp/err"; then pass; else fail "a missing asset is reported"; fi
+
+rm "$rel/attic-0.1.0.arm64_tahoe.bottle.tar.gz" "$rel/attic-0.1.0.arm64_tahoe.bottle.json" "$rel/attic-0.1.0.arm64_sequoia.bottle.json"
+fresh_dir
+expect_ok run_collect
+if [ ! -s "$tmp/out" ]; then pass; else fail "no bottle files, nothing printed"; fi
+
+release_bottle arm64_tahoe "tahoe bytes"
+fresh_dir
+expect_fail env REL_FAIL=1 REL="$rel" PATH="$stubs:$PATH" sh "$collect" v0.1.0 "$tmp/collected"
+expect_fail env REL="$rel" PATH="$stubs:$PATH" sh "$collect" 0.1.0 "$tmp/collected"
+expect_fail env REL="$rel" PATH="$stubs:$PATH" sh "$collect" v0.1.0
 
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

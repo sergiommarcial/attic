@@ -31,10 +31,15 @@ jobs:
       TAG: ${{ inputs.tag }}
       UPLOAD: ${{ inputs.upload && 'true' || 'false' }}
       GH_TOKEN: ${{ github.token }}
+      # gh runs in a folder that is not a clone (the upload step), so it needs the repo named.
+      GH_REPO: ${{ github.repository }}
       HOMEBREW_NO_INSTALL_CLEANUP: 1
       HOMEBREW_NO_ENV_HINTS: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the release is reachable before building
+        if: env.UPLOAD == 'true'
+        run: gh release view "$TAG" --json tagName --jq .tagName
       - name: Hash the source tarball
         id: tarball
         run: |
