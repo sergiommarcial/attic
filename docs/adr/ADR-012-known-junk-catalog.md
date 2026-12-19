@@ -1,6 +1,6 @@
 # ADR-012: A catalog of known junk
 
-**Status:** Accepted, built 2026-12-18. Extends the `rebuildable` tag of
+Status: Accepted, built 2026-12-18. Extends the `rebuildable` tag of
 [ADR-003](ADR-003-suggestion-selection.md). Deletes nothing new:
 [ADR-010](ADR-010-permanent-delete.md) and the Trash-only default are
 unchanged.
@@ -22,7 +22,7 @@ prune` (B). B is a new way to delete and needs the owner's word.
 
 ## Decision
 
-**Shape A.** A table in `suggestions/known_junk.rs`, a Rust array of home
+Shape A. A table in `suggestions/known_junk.rs`, a Rust array of home
 relative prefixes, each with a label, a hint and whether the tool rebuilds
 it. It is code, not a config file, until someone needs to edit it.
 
@@ -41,20 +41,20 @@ it. It is code, not a config file, until someone needs to edit it.
 | `Library/Caches/pip`, `.cache/pip` | pip cache | yes |
 | `.cache/uv` | uv cache | yes |
 
-- **A path matches on its prefix**, and so does anything inside it, like
+- A path matches on its prefix, and so does anything inside it, like
   `rebuildable` does for `node_modules`.
-- **`assess` looks it up after picking**, never per scanned entry, from the
+- `assess` looks it up after picking, never per scanned entry, from the
   path alone: no disk access, no probe. A row costs one pass over a table of
   about fifteen entries. The service never calls it.
-- **A known path is `rebuildable`** when its table row says so, in addition
+- A known path is `rebuildable` when its table row says so, in addition
   to the old rules. Simulators are labelled and not marked rebuildable,
   because the folder holds each simulated device's app data.
-- **Where it shows.** `attic suggest` prints the label after the tags and
+- Where it shows. `attic suggest` prints the label after the tags and
   carries `known` (`label`, `hint`) in `--json`. The confirmation dialogs
   for the Trash and for delete for good show the label and the hint above
   the question. The row in the list keeps its columns, so the layout the
   README demos draw does not change.
-- **The hint is words.** It names the tool's own command, such as `brew
+- The hint is words. It names the tool's own command, such as `brew
   cleanup` or `xcrun simctl delete unavailable`, for a person who prefers
   it. attic never runs it, and cleaning still goes through `cleanup` to the
   Trash.
@@ -111,16 +111,16 @@ stateDiagram-v2
 
 ## Alternatives considered
 
-- **Shape B, run each tool's clean command.** Not built. It is a second
+- Shape B, run each tool's clean command. Not built. It is a second
   way to delete, with a ledger line and a confirmation that shows the
   command, and it changes ADR-010. It waits for the owner's decision; the
   plan keeps it as an unscheduled task.
-- **A config file of extra paths.** Not now: nobody has asked, and a typo
+- A config file of extra paths. Not now: nobody has asked, and a typo
   there would change what a screen calls safe.
-- **Show the label in the list row.** Rejected: the tag column is a fixed
+- Show the label in the list row. Rejected: the tag column is a fixed
   11 cells and the layout is pinned by a test and by the README demos. A
   longer label would push the path.
-- **Docker.** Left out: its data folder holds volumes with user data, and
+- Docker. Left out: its data folder holds volumes with user data, and
   the right cleanup is `docker system prune`, which is shape B.
 
 ## Open questions

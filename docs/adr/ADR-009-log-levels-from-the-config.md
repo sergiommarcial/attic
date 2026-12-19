@@ -1,6 +1,6 @@
-# ADR-009: Log Levels From the Config
+# ADR-009: Log levels from the config
 
-**Status:** Accepted, built 2026-12-11. Extends [ADR-008](ADR-008-unified-logging.md).
+Status: Accepted, built 2026-12-11. Extends [ADR-008](ADR-008-unified-logging.md).
 
 ## Context
 
@@ -19,21 +19,21 @@ nothing extra.
 Owner decisions, 2026-12-11: richer events at `info` and `debug`, one
 config key, and a change that applies on reload.
 
-- **Levels.** `Level` has five values in order of detail: `Error`,
+- Levels. `Level` has five values in order of detail: `Error`,
   `Warning`, `Notice`, `Info`, `Debug`. A chosen level keeps its own messages
   and every one before it in that order.
-- **Config.** `log_level = "notice"` (`error`, `warning`, `notice`, `info`
+- Config. `log_level = "notice"` (`error`, `warning`, `notice`, `info`
   or `debug`, any case). The default `notice` is what ADR-008 shipped, so
   nothing changes for anyone who does not set it. An unknown value is a
   config error that names the key and the choices, and the service keeps
   its last good config, as for any bad key.
-- **One setting for both copies.** The level filters before either the
+- One setting for both copies. The level filters before either the
   stderr line or the system-log line is written. There is no separate switch
   for stderr or the system log.
-- **Live.** `attic daemon` sets the level right after it loads the config,
+- Live. `attic daemon` sets the level right after it loads the config,
   and `Service` sets it again each time it reloads. The state is one atomic in
   `kernel`.
-- **New events, all without a folder name** (so their public and full text
+- New events, all without a folder name (so their public and full text
   are the same, through `record_public`):
   - `info`: each applied batch (folders, in full, one level, removed,
     milliseconds), each notification sent, each config reload (roots and
@@ -41,7 +41,7 @@ config key, and a change that applies on reload.
   - `debug`: each batch received (changes, last event id), folders due, the
     total that could be freed at each refresh, and why no notification was
     sent (threshold and daily cap).
-- **macOS keeps what it keeps.** `syslog` at `info` shows in `log show
+- macOS keeps what it keeps. `syslog` at `info` shows in `log show
   --info`; at `debug` macOS does not store it by default, so `debug` lines
   reach the stderr file only. The README says so.
 
@@ -99,11 +99,11 @@ stateDiagram-v2
 
 ## Alternatives considered
 
-- **Read the level from an environment variable.** Needs a restart and a
+- Read the level from an environment variable. Needs a restart and a
   plist edit, and Homebrew's service file is generated.
-- **Set the level only at start.** Simpler, but a person debugging would have
+- Set the level only at start. Simpler, but a person debugging would have
   to restart the service and lose the state they wanted to look at.
-- **One level per context.** More control than the question needs.
+- One level per context. More control than the question needs.
 
 ## Open questions
 
