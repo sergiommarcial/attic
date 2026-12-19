@@ -1,0 +1,48 @@
+name: bottle-check
+
+# Builds and tests a bottle from the latest release's source (or the tag given
+# by hand) without uploading anything, so a change to the bottle steps is proven
+# on the real runners before a tag depends on it.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/bottle.yml
+      - .github/workflows/bottle-check.yml
+      - scripts/bottle-block.sh
+      - scripts/render-formula.sh
+      - packaging/homebrew/**
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to bottle (empty means the latest release)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  latest:
+    if: github.repository == 'sergiommarcial/attic'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIVEN: ${{ inputs.tag }}
+        run: |
+          tag=${GIVEN:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}
+          echo "bottling $tag, nothing is uploaded"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  bottle:
+    needs: latest
+    permissions:
+      contents: read
+    uses: ./.github/workflows/bottle.yml
+    with:
+      tag: ${{ needs.latest.outputs.tag }}
+      upload: false

@@ -72,8 +72,10 @@ brew install sergiommarcial/attic/attic
 brew services start attic         # the background service, now and at login
 ```
 
-Homebrew builds attic from source, so the first install takes a few minutes.
-With a Homebrew install, `attic install` refuses and points to
+On an Apple Silicon Mac with macOS 15 or later, Homebrew downloads a prebuilt
+bottle. Anything else (an Intel Mac, macOS 14 or older, or a release whose bottle
+failed to build) builds from source, which takes a few minutes and installs
+Rust first. With a Homebrew install, `attic install` refuses and points to
 `brew services`, so the service never runs twice.
 
 From a clone of this repo:

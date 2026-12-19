@@ -49,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      sha256: ${{ steps.tarball.outputs.sha256 }}
     env:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -61,6 +63,29 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/src.tar.gz" "https://github.com/sergiommarcial/attic/archive/refs/tags/$TAG.tar.gz"
           echo "sha256=$(sha256sum "$RUNNER_TEMP/src.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  # Each leg builds a bottle, installs it, and only then uploads it. A leg that
+  # fails leaves its system building from source; the tap job still runs.
+  bottle:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/bottle.yml
+    with:
+      tag: ${{ github.ref_name }}
+      upload: true
+
+  tap:
+    needs: [release, bottle]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: sergiommarcial/homebrew-attic
@@ -68,10 +93,33 @@ jobs:
           path: tap
       - name: Update the tap
         env:
-          SHA256: ${{ steps.tarball.outputs.sha256 }}
+          SHA256: ${{ needs.release.outputs.sha256 }}
         run: |
+          # A bottle goes into the formula only if the file the release serves
+          # for it has the hash its JSON gives.
+          root="https://github.com/sergiommarcial/attic/releases/download/$TAG"
+          mkdir "$RUNNER_TEMP/bottles"
+          for name in $(gh release view "$TAG" --json assets --jq '.assets[].name | select(endswith(".bottle.json"))'); do
+            gh release download "$TAG" --pattern "$name" --dir "$RUNNER_TEMP/bottles"
+          done
+          set --
+          for json in "$RUNNER_TEMP"/bottles/*.bottle.json; do
+            [ -e "$json" ] || continue
+            file=$(jq -r '.[] | .bottle.tags | to_entries[0].value.filename' "$json")
+            want=$(jq -r '.[] | .bottle.tags | to_entries[0].value.sha256' "$json")
+            if ! curl -fsSL -o "$RUNNER_TEMP/$file" "$root/$file"; then
+              echo "::warning::$file is not downloadable from the release; left out of the formula"
+              continue
+            fi
+            got=$(sha256sum "$RUNNER_TEMP/$file" | cut -d' ' -f1)
+            if [ "$got" != "$want" ]; then
+              echo "::warning::$file has sha256 $got, not $want; left out of the formula"
+              continue
+            fi
+            set -- "$@" -b "$json"
+          done
           mkdir -p tap/Formula
-          sh scripts/render-formula.sh "$TAG" "$SHA256" > tap/Formula/attic.rb
+          sh scripts/render-formula.sh "$@" "$TAG" "$SHA256" > tap/Formula/attic.rb
           cd tap
           if [ -z "$(git status --porcelain)" ]; then
             echo "formula already at $TAG"

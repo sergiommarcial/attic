@@ -1,0 +1,84 @@
+name: bottle
+
+# Builds the Homebrew bottle for one release on each macOS runner, checks it
+# installs and runs, and (with `upload`) puts it on the release. Called by
+# release.yml with upload on, and by bottle-check.yml with it off. It sets no
+# permissions of its own: it gets the caller's.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag to bottle
+        type: string
+        required: true
+      upload:
+        description: Upload the bottle and its JSON to the release
+        type: boolean
+        default: false
+
+jobs:
+  bottle:
+    # arm64 only. Homebrew gives a newer macOS the newest older bottle, so the
+    # macos-26 bottle serves macOS 26 and later, and macos-15 serves 15. Intel and
+    # older systems build from source, which the formula keeps working.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ inputs.tag }}
+      UPLOAD: ${{ inputs.upload && 'true' || 'false' }}
+      GH_TOKEN: ${{ github.token }}
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Hash the source tarball
+        id: tarball
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/src.tar.gz" "https://github.com/sergiommarcial/attic/archive/refs/tags/$TAG.tar.gz"
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/src.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Put the formula in a throwaway tap
+        env:
+          SHA256: ${{ steps.tarball.outputs.sha256 }}
+        run: |
+          brew update --quiet
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew tap-new --no-git attic-ci/bottle
+          brew trust attic-ci/bottle
+          sh scripts/render-formula.sh "$TAG" "$SHA256" > "$(brew --repository attic-ci/bottle)/Formula/attic.rb"
+      - name: Build the bottle
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew install --build-bottle --verbose attic-ci/bottle/attic
+          mkdir "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/out"
+          brew bottle --json --root-url="https://github.com/sergiommarcial/attic/releases/download/$TAG" attic-ci/bottle/attic
+          ls -l
+      - name: Install from the bottle and run it
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          cd "$RUNNER_TEMP/out"
+          brew uninstall --force attic-ci/bottle/attic
+          brew install ./*.bottle.tar.gz
+          python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["poured_from_bottle"] else 1)' "$(brew --cellar attic-ci/bottle/attic)/${TAG#v}/INSTALL_RECEIPT.json"
+          attic --version | grep -F "${TAG#v}"
+          HOME=$(mktemp -d) attic status | grep -F "No scan yet"
+      - name: Name the files as the release will serve them, and check them
+        run: |
+          cd "$RUNNER_TEMP/out"
+          json=$(ls ./*.bottle.json)
+          file=$(jq -r '.[] | .bottle.tags | to_entries[0].value.filename' "$json")
+          mv ./*.bottle.tar.gz "$file"
+          mv "$json" "${file%.tar.gz}.json"
+          # Fails unless the JSON describes this tag's assets, as the tap job will require.
+          sh "$GITHUB_WORKSPACE/scripts/bottle-block.sh" "$TAG" "${file%.tar.gz}.json"
+          shasum -a 256 "$file"
+      - name: Upload to the release
+        if: env.UPLOAD == 'true'
+        run: |
+          cd "$RUNNER_TEMP/out"
+          # --clobber: a rerun replaces the files, and the tap job reads the hash from the JSON.
+          gh release upload "$TAG" ./*.bottle.tar.gz ./*.bottle.json --clobber
