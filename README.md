@@ -48,9 +48,10 @@ unpushed work asks twice, and any key but `y` cancels.
 
 **Delete for good, when you ask for it.** `D` is off until you set
 `allow_permanent_delete = true`. It asks you to type the item's name, and
-there is no Trash and no "Put Back".
+there is no Trash and no "Put Back". A long delete shows a counter, and `Esc`
+stops it.
 
-![Deleting a node_modules folder for good by typing its name, and the total dropping from 47 GB to 44 GB](docs/media/5-deletes-for-good.gif)
+![Deleting a node_modules folder for good by typing its name, watching the counter, and the total dropping from 47 GB to 44 GB](docs/media/5-deletes-for-good.gif)
 
 > [!CAUTION]
 > Deleting for good cannot be undone. See [Deleting for good](#deleting-for-good).

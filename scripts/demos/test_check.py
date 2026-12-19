@@ -27,6 +27,12 @@ class CheckTest(unittest.TestCase):
             self.assertGreater(len(frames), 1, name)
             self.assertIn("<svg", gen.build(name, frames))
 
+    def test_the_delete_scene_shows_the_progress_screen(self):
+        shown = " ".join(svg for _, svg, _ in gen.scene_delete())
+        for key in ("progress title", "progress stop hint"):
+            self.assertIn(gen.UI_TEXT[key], shown, key)
+        self.assertIn("of about", shown)
+
 
 if __name__ == "__main__":
     unittest.main()
