@@ -1,6 +1,6 @@
 # ADR-011: Local Time Machine snapshots
 
-**Status:** Accepted, built 2026-12-18. Extends the probes of
+Status: Accepted, built 2026-12-18. Extends the probes of
 [ADR-003](ADR-003-suggestion-selection.md); [ADR-007](ADR-007-domain-contexts.md)
 and [ADR-010](ADR-010-permanent-delete.md) are unchanged.
 
@@ -20,34 +20,34 @@ oldest is, so the number is not read as a promise.
 
 ## Decision
 
-**Tell, never thin.** A new probe question, `Probe::local_snapshots()`,
+Tell, never thin. A new probe question, `Probe::local_snapshots()`,
 answers with a count and the oldest snapshot's time, or nothing. The notice
 appears wherever "Could free" does, as one line:
 
 > 3 local Time Machine snapshots, the oldest 2 days old. Deleted space may
 > not come back until macOS thins them.
 
-- **TUI:** in the footer note, next to the Trash note, only when the count
+- TUI: in the footer note, next to the Trash note, only when the count
   is above zero. It wraps like the rest of the footer.
-- **`attic suggest`:** a line after "Could free", and a `local_snapshots`
+- `attic suggest`: a line after "Could free", and a `local_snapshots`
   object in `--json` (`count`, `oldest_days`), absent when there are none.
   JSON fields stay unstable until 1.0.
-- **`attic status`:** not changed. It has no suggestion total to qualify.
+- `attic status`: not changed. It has no suggestion total to qualify.
 
-**Where it runs.** `SystemProbe` runs `tmutil listlocalsnapshotdates /` and
+Where it runs. `SystemProbe` runs `tmutil listlocalsnapshotdates /` and
 parses the dates. The service never asks (`NoProbe` answers nothing). The
 app asks after its first frame, through the same `CachedProbe` (5 minutes) as
 the other probes. `suggest` asks once. The call has a 3 second limit: a
 `tmutil` that hangs is the same as no answer, and attic draws without the
 notice. Any failure, a missing binary, a non-zero exit or output that does not
-parse, also means no notice. A missing notice is the old behavior, never a
+parse, also means no notice. A missing notice is the old behavior, not a
 broken screen.
 
-**No size.** `tmutil` and `diskutil apfs listSnapshots` report names and
+No size. `tmutil` and `diskutil apfs listSnapshots` report names and
 dates, not how much space a snapshot pins; APFS does not compute that
 cheaply. The notice does not guess a number.
 
-**Only the volume holding home matters, and `/` is asked.** Local snapshots
+Only the volume holding home matters, and `/` is asked. Local snapshots
 belong to the data volume, and `tmutil` accepts `/` for it. The first
 version asks for `/` and does not follow a home folder on another volume;
 the scan roots are the home folder in practice.
@@ -108,22 +108,22 @@ stateDiagram-v2
   `YYYY-MM-DD-HHMMSS` date per line, in local time). It was written without
   a Mac that holds snapshots: the spike machine had none and no Time Machine
   destination, so only the empty output (the header and nothing else) was
-  seen. A different format reads as "none", so the notice is lost, never wrong.
+  seen. A different format reads as "none", so the worst case is a missing notice.
   The owner's first real run on a Mac with snapshots is the check.
 - The oldest age is shown in whole days, from the local time in the name, so
   a change of time zone can move it by a day.
 
 ## Alternatives considered
 
-- **Offer `tmutil thinlocalsnapshots`.** Rejected: it deletes backup points
+- Offer `tmutil thinlocalsnapshots`. Rejected: it deletes backup points
   behind a person's back, and the macOS rule for thinning is better informed
   than anything attic knows. The notice points at it in words only when the
   person asks (README).
-- **Show a size.** Rejected: no cheap source. A wrong number is worse than
+- Show a size. Rejected: no cheap source. A wrong number is worse than
   none.
-- **Ask from the service.** Rejected: the service only needs sizes, and the
+- Ask from the service. Rejected: the service only needs sizes, and the
   notice is for a screen someone is looking at.
-- **A separate `SnapshotProbe` seam.** Rejected: it would repeat the cache
+- A separate `SnapshotProbe` seam. Rejected: it would repeat the cache
   and the double. The probe already is the place for slow outside facts
   about the disk, and `FakeProbe` and `NoProbe` need one more field and one
   more method.

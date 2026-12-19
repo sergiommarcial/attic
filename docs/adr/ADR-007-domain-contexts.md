@@ -1,6 +1,6 @@
 # ADR-007: Domain contexts in attic-core
 
-**Status:** Accepted, built 2026-12-11. Behavior and tests are unchanged, and
+Status: Accepted, built 2026-12-11. Behavior and tests are unchanged, and
 speed too: every scenario within x0.99 to x1.01 of 0.2.0 (see Speed).
 Amends [ADR-001](ADR-001-store-and-events.md) (its module list).
 
@@ -24,10 +24,10 @@ and a test fails on a forbidden import. This ADR applies it.
 
 ## Decision
 
-1. **Contexts stay modules of `attic-core`, not crates.** On macOS every new
+1. Contexts stay modules of `attic-core`, not crates. On macOS every new
    test binary costs a link and a scan. The boundary is a test, not the crate
    graph.
-2. **Six contexts and a kernel:**
+2. Six contexts and a kernel:
 
    | Context | Holds | Owns |
    |---|---|---|
@@ -39,51 +39,51 @@ and a test fails on a forbidden import. This ADR applies it.
    | `service` | the loop that wires the others | nothing; orchestration |
    | `kernel` | `units`, `paths`, `error`, `config` | nothing |
 
-3. **Change types live in `inventory`.** `apply_batch` consumes `Change` and
+3. Change types live in `inventory`. `apply_batch` consumes `Change` and
    `EventBatch`, so they are its input language. `watching` produces them and
    depends on `inventory`, never the reverse. The `EventSource` port stays in
    `watching`.
-4. **Allowed arrows** (one means "uses the public entry of"):
+4. Allowed arrows (one means "uses the public entry of"):
    `watching -> inventory`, `suggestions -> inventory`, `cleanup -> inventory`,
    `service -> watching, inventory, suggestions, alerts`, and every context
    `-> kernel`. The binary uses `service`, `inventory`, `suggestions`,
    `cleanup`, `alerts` and `kernel`, never an internal file.
-5. **Own your data.** `inventory` exposes named operations (`resume_point`,
+5. Own your data. `inventory` exposes named operations (`resume_point`,
    `applied_batches`, `forget`, the notification baseline) and keeps the
    `meta` key strings private.
-6. **Layers only where a file mixes them.** `store` (rules for ancestor totals
+6. Layers only where a file mixes them. `store` (rules for ancestor totals
    vs SQLite), `probe` (the port and doubles vs Spotlight and git), `trash`
    (the port and rules vs Finder) and `notify` (policy vs `osascript`) are
    split. The rest stay whole.
-7. **One public entry per context:** its `mod.rs` with explicit `pub use`.
+7. One public entry per context: its `mod.rs` with explicit `pub use`.
    Inner files are private. Old paths such as `attic_core::store::Store` go
    away in one change, with no shim.
-8. **The TUI, `launchd` and `commands` are edges.** They translate and
+8. The TUI, `launchd` and `commands` are edges. They translate and
    delegate. Rules found in `tui/app.rs` move to the context that owns them.
-9. **`crates/attic-core/tests/architecture.rs` enforces it:** no import of
+9. `crates/attic-core/tests/architecture.rs` enforces it: no import of
    another context's inner file, only arrows in the allowed map, no cycle,
    the map equals the arrows in `docs/diagrams/contexts/overview.md`, every
    context has a diagram file, and every ADR from 007 up has `## Diagrams` and `## Domain documents`.
 
 ## Built as decided, with these differences
 
-- **No `forget`.** `Store::remove_subtree` already says it, and `cleanup`
+- No `forget`. `Store::remove_subtree` already says it, and `cleanup`
   uses it.
-- **More named operations than listed.** Besides `resume_point`,
+- More named operations than listed. Besides `resume_point`,
   `applied_batches` and the baseline: `scan_done_at`, `scan_progress`,
   `record_scan_progress`, `finish_scan`, `activity` (the app's redraw stamp,
   one value in place of four `meta` reads), and on `Tx` `set_resume_point`
   and `count_applied_batch`. `meta` and `set_meta` are private to `inventory`.
-- **Config rules went to `kernel`.** `load_config`, `reload_config` and
+- Config rules went to `kernel`. `load_config`, `reload_config` and
   `roots` were in `service`; they are config rules.
-- **`reconcile` went to `inventory`**, as a function over the store, the
+- `reconcile` went to `inventory`, as a function over the store, the
   roots and the config. This answers open question 3.
-- **The baseline rule went to `alerts`** (`lowered_baseline`), so `service`
+- The baseline rule went to `alerts` (`lowered_baseline`), so `service`
   holds no policy. Recording a notification now writes the total and the time
   in one transaction (before, two).
-- **`disk::usage` is exported as `volume_usage`.** Open question 1 stays as
+- `disk::usage` is exported as `volume_usage`. Open question 1 stays as
   decided: `disk` is in `inventory`.
-- **The suggestion module is `picking.rs`**, so the file isn't named like its
+- The suggestion module is `picking.rs`, so the file isn't named like its
   `suggest` function.
 
 ## Diagrams
@@ -212,12 +212,12 @@ Nothing is slower by more than 1% at the median. The p90 columns differ by at mo
 
 ## Alternatives considered
 
-- **Separate crates per context.** Rejected: each crate adds test binaries,
+- Separate crates per context. Rejected: each crate adds test binaries,
   and on this machine linking and scanning them costs more than running them.
-- **Keep the flat modules and add only the import test.** Rejected: it fixes
+- Keep the flat modules and add only the import test. Rejected: it fixes
   nothing about naming, ownership of `meta` keys or the callers' reach, and
   the test would have no contexts to check.
-- **A lighter regroup with no layer splits.** Rejected for `store`: the
+- A lighter regroup with no layer splits. Rejected for `store`: the
   ancestor-total rules and the SQLite code in one 573-line file are the
   hardest thing to review.
 

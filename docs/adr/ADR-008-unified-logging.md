@@ -1,6 +1,6 @@
-# ADR-008: Unified Logging Through syslog
+# ADR-008: Unified logging through syslog
 
-**Status:** Accepted, built 2026-12-11.
+Status: Accepted, built 2026-12-11.
 
 ## Context
 
@@ -103,15 +103,15 @@ levels and a `log_level` key in the config. The decisions here stand; the
 
 ## Alternatives considered
 
-- **The `oslog` crate (os_log).** Gives a subsystem, categories and
+- The `oslog` crate (os_log). Gives a subsystem, categories and
   redaction, and would let paths go in as `<private>`. Rejected for now: a C
   shim and a build step for a daemon that logs a handful of lines a day.
   Revisit if the log grows categories.
-- **Calling `os_log` by hand.** Built on C macros and private symbols, so it
+- Calling `os_log` by hand. Built on C macros and private symbols, so it
   breaks across macOS versions. Rejected.
-- **Paths in the system log.** Easier to debug from Console. Rejected by the
+- Paths in the system log. Easier to debug from Console. Rejected by the
   owner: folder names stay in the stderr file.
-- **A logging crate (`log`, `tracing`).** More machinery than five call
+- A logging crate (`log`, `tracing`). More machinery than five call
   sites need, and `tracing` brings a tree of dependencies. Rejected.
 
 ## Open questions

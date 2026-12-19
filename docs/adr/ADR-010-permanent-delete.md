@@ -1,6 +1,6 @@
-# ADR-010: Permanent Delete
+# ADR-010: Permanent delete
 
-**Status:** Accepted, built 2026-12-11. Amends the "only the Trash" rule in
+Status: Accepted, built 2026-12-11. Amends the "only the Trash" rule in
 the project notes and in the README; [ADR-003](ADR-003-suggestion-selection.md)
 and [ADR-007](ADR-007-domain-contexts.md) are unchanged.
 
@@ -23,17 +23,17 @@ disk) all still have to hold, and the confirmation has to be harder than a
 Owner decisions, 2026-12-11: both keys always available with a config
 switch, the name typed to confirm, and a set of refusals.
 
-- **Two keys.** `c` still moves to the Trash and is unchanged. `D` deletes
+- Two keys. `c` still moves to the Trash and is unchanged. `D` deletes
   for good. With `allow_permanent_delete = false` (the default), `D` only
   shows a message that says how to turn it on and does nothing else. The
   config is read when the app starts, so changing it needs a restart of the
   app. When it is on, the footer note says `D` deletes for good.
-- **Typed confirmation.** `D` shows the path, the size and the file count,
+- Typed confirmation. `D` shows the path, the size and the file count,
   any warnings, and "It does not go to the Trash and cannot be undone", then
   waits for the item's name to be typed. Enter does nothing until the typed
   text equals the name exactly. Esc cancels. While the dialog is open every
   character is text: `q` does not quit.
-- **Refusals, in this order**, in `cleanup::refusal` and checked again inside
+- Refusals, in this order, in `cleanup::refusal` and checked again inside
   `delete_permanently` so no caller can skip them:
   1. a protected path (`suggestions::is_protected`: a root, home, a standard
      home folder);
@@ -54,20 +54,20 @@ switch, the name typed to confirm, and a set of refusals.
      warns and allows it; `D` does not.
   Other warnings (a macOS library, recently used) are shown in the dialog
   and do not stop the delete.
-- **A record first.** `~/Library/Logs/attic/deletions.log` gets one tab
+- A record first. `~/Library/Logs/attic/deletions.log` gets one tab
   separated line before anything is removed: unix time, `delete`, the path
   quoted and escaped, files, bytes. If the line cannot be written, nothing is
   deleted. After the delete, a `Notice` line with the file count and size
   (no path) goes to the system log through `kernel::record_system`, which the
   terminal app enables at start. It never writes to stderr, which would
   garble the screen.
-- **How it removes.** `remove_dir_all` for a folder and `remove_file` for a
+- How it removes. `remove_dir_all` for a folder and `remove_file` for a
   file. Neither follows a symlink, so a link inside the folder is removed and
   its target is left alone. Afterwards the rows go through
   `Store::remove_subtree`; once the path is gone the result is `Deleted` even
   if the store is busy, and the service drops the rows when FSEvents reports
   the removal. A path already gone only loses its rows and is not logged.
-- **Where it lives.** `cleanup::deleting`, next to the Trash move, so one
+- Where it lives. `cleanup::deleting`, next to the Trash move, so one
   context still owns "removes a user file". `cleanup` now uses `suggestions`
   (the protected-path rule and the `Warning` type), a new arrow in the
   context map and in the architecture test. The service still never uses
@@ -149,20 +149,20 @@ stateDiagram-v2
 
 ## Alternatives considered
 
-- **Only a config mode** (`delete_mode = "permanent"` changing what `c` does).
+- Only a config mode (`delete_mode = "permanent"` changing what `c` does).
   Rejected by the owner: the same key doing two things is how someone
   deletes for good by habit.
-- **A single `y`, or two as for warnings.** Rejected: a habit key. The name
+- A single `y`, or two as for warnings. Rejected: a habit key. The name
   has to be read to be typed.
-- **Protecting system paths for `c` too.** Rejected by the owner: moving an
+- Protecting system paths for `c` too. Rejected by the owner: moving an
   app out of `/Applications` is recoverable, and a 12 GB app is a fair
   cleanup.
-- **Refusing only protected paths.** Rejected: unsaved git work is the one
+- Refusing only protected paths. Rejected: unsaved git work is the one
   loss a person cannot see in the folder name, and the Trash move already
   exists for it.
-- **Writing the ledger after the delete.** Rejected: a crash between the two
+- Writing the ledger after the delete. Rejected: a crash between the two
   leaves an unrecorded delete.
-- **Shelling out to `rm -rf`.** Rejected: it follows nothing special and
+- Shelling out to `rm -rf`. Rejected: it follows nothing special and
   reports nothing, and the standard library calls do the same with typed
   errors.
 
