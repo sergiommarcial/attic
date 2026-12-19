@@ -17,7 +17,8 @@ Things that count:
 - Any network request. attic is meant to make none.
 - The background service doing more than scanning, storing and notifying.
 - The release workflow or the Homebrew formula shipping something other than
-  the tagged source.
+  the tagged source, or a Homebrew bottle that was not built by the release
+  workflow from it.
 
 Include the attic version (`attic --version`), your macOS version, how you
 installed it, and steps to reproduce.

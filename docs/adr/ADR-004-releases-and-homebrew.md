@@ -71,8 +71,10 @@ stateDiagram-v2
 
 ## Consequences
 
-- Installs compile attic, which takes a few minutes and pulls in Rust as a
-  build dependency. Nothing unsigned or unnotarized is shipped.
+- Source installs compile attic, which takes a few minutes and pulls in Rust as
+  a build dependency. Since the 2026-12-19 update, arm64 Macs on macOS 15 or
+  later pour a bottle instead. Nothing is notarized, and bottles are only ad
+  hoc signed.
 - The formula changes with the code it installs: the `service` block sits in
   the same repo as `launchd.rs`, which it mirrors.
 - The tap's `Formula/attic.rb` is generated; a hand edit there is overwritten
@@ -81,10 +83,94 @@ stateDiagram-v2
   CI gate come before the release.
 - `make ci` needs `actionlint` and `shellcheck` (`make install-tools`).
 
+## Update 2026-12-19: bottles
+
+Installs compiled attic, which took a few minutes and needed Rust. The release
+now also builds a bottle (a prebuilt tarball of the installed files) and the
+formula points at it.
+
+- **Systems:** arm64 on the macOS of two runners, `macos-26` (tag
+  `arm64_tahoe`) and `macos-15` (`arm64_sequoia`). Homebrew gives a newer macOS
+  the newest older arm64 bottle (`find_older_compatible_tag`), so the first
+  serves macOS 26 and later, which includes 27, and the second serves 15. Intel
+  and macOS 14 or older build from source as before: the formula keeps its
+  `url` and `depends_on "rust" => :build`.
+- **Where:** `.github/workflows/bottle.yml` (reusable, one matrix leg per
+  runner). Each leg renders the formula into a throwaway tap, builds with
+  `brew install --build-bottle`, writes `brew bottle --json --root-url=<release
+  URL>`, installs the result with `brew install ./<file>`, checks it was poured
+  from the bottle and that `attic --version` and `attic status` run, and only
+  then uploads the tarball and its JSON to the release (`--clobber`, so a rerun
+  replaces them). The files are renamed to the JSON's `filename`: `brew bottle`
+  writes `attic--0.5.0...` locally, and the URL Homebrew asks for has one dash.
+- **The formula:** `release.yml` calls the bottle workflow after the release
+  exists, then a `tap` job downloads each JSON, downloads the asset from the
+  public release URL and compares its sha256 with the JSON's, and passes only
+  the ones that match to `render-formula.sh -b`. `scripts/bottle-block.sh` turns
+  the JSON into the `bottle do` block and refuses a `root_url` that is not this
+  tag's release, a filename that is not `attic-<version>.<tag>.bottle.tar.gz`, a
+  hash that is not 64 lowercase hex, an odd tag or cellar value (these end up in
+  Ruby source), and a repeated tag.
+- **Failure:** a leg that fails builds no bottle and the formula goes out
+  without it (`tap` runs after `!cancelled()`), so that system compiles; the
+  run is still red so the owner sees it. A bottle that does not install never
+  reaches the release, so never the formula. A hash mismatch between asset and
+  JSON leaves that bottle out with a warning.
+- **Checks before a tag:** `make check-formula` audits the formula with and
+  without a bottle block. `bottle-check.yml` runs the same build on the two
+  runners against the latest release's source, without uploading, when a pull
+  request touches the bottle files or by hand (Actions, "Run workflow"). That
+  proves the steps on real runners before a tag depends on them.
+- **Cost:** two macOS arm64 legs per release (Rust from a bottle, then the
+  release build; the time is not measured until the first run), plus the same per pull request that
+  touches those files. Standard arm64 macOS runners are free for public
+  repositories. No new third-party action: the workflow uses `gh`, `jq`, `curl`
+  and `brew`, so no new commit pin.
+- **Trust:** the bottle is built by this repository's workflow from the tag's
+  source and served from the same release as the source tarball. A reader of the
+  formula trusts the tap token (it writes the formula that holds the hashes) and
+  who can write release assets. A bottle is ad hoc signed by Homebrew; it is not
+  notarized, and it does not keep Full Disk Access across an upgrade (that
+  needs the signed binary, Task 5b).
+
+```mermaid
+sequenceDiagram
+    participant O as Owner
+    participant GA as release.yml
+    participant R as GitHub Releases
+    participant B as bottle.yml, one leg per runner
+    participant T as homebrew-attic
+    participant U as User's brew
+    O->>GA: push tag vX.Y.Z
+    GA->>R: create release, hash the source tarball
+    GA->>B: call with the tag, upload on
+    B->>B: build, brew bottle --json, install from the file, run attic
+    B->>R: upload the tarball and its JSON (after the install check)
+    GA->>R: download each JSON and its asset, compare sha256
+    GA->>T: push the formula, bottle block for the matches only
+    Note over R,T: race: a formula without bottles stays valid; the same tag rerun replaces assets and the formula
+    U->>T: brew upgrade attic
+    U->>R: bottle for this macOS, or the source tarball when none matches
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> Released: release created
+    Released --> Building: bottle leg starts
+    Building --> NoBottle: build or install check fails
+    Building --> Uploaded: tarball and JSON on the release
+    Uploaded --> Verified: asset sha256 equals the JSON's
+    Uploaded --> NoBottle: download fails or hash differs
+    Verified --> InFormula: bottle block written
+    NoBottle --> InFormula: that system builds from source
+    InFormula --> [*]
+```
+
 ## Alternatives considered
 
 - **Prebuilt bottles** with `brew test-bot`: fast installs, more CI to keep
-  working. Can be added on top later.
+  working. Done in the 2026-12-19 update below, but with `brew bottle` in our
+  own workflow, not `test-bot` (it targets a tap's own pull request flow).
 - **homebrew-core:** needs an existing user base first.
 - **`brew bump-formula-pr`:** opens a pull request per release that the owner
   then merges by hand. One more step for a one-person tap.
@@ -94,7 +180,8 @@ stateDiagram-v2
 
 ## Diagrams
 
-*Direction, 2026-12-11.* No diagram changes.
+*Update, 2026-12-19.* Two diagrams for the bottle flow, in the update above.
+*Direction, 2026-12-11.* No other diagram changes.
 
 ## Domain documents
 

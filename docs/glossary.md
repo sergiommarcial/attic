@@ -16,6 +16,7 @@ Add a line when you add a concept.
 | quiet | A pending folder nothing touched for 5 seconds; it comes due. | watching |
 | candidate | An entry big enough to be worth suggesting, before picking. | suggestions |
 | beta | A feature marked `(beta)`: its output may change in a minor release, with a note in the release notes. Today: `attic suggest --json`, `--explain` and the known-junk labels. Listed in `tui/help.rs`; ends by the rule in CLAUDE.md. | binary (`attic`) |
+| bottle | A prebuilt tarball of the installed files that Homebrew downloads instead of compiling. Built per macOS runner in `bottle.yml`, uploaded to the release, listed in the formula's `bottle do` block. Systems without one build from source. | release (ADR-004) |
 | legend | The `?` screen: the keys, the tags on a suggestion's row and why "Could free" is an estimate. Built from the tables in `tui/help.rs`, which also build the footer hint. | binary (`attic`) |
 | known junk | A well-known cache or build folder of another tool (Xcode `DerivedData`, `~/.cargo/registry`, ...), named in a table in `suggestions`. attic labels it and hints at the tool's own command, and never runs it. | suggestions |
 | local snapshot | An APFS snapshot of the disk (Time Machine's or macOS's own). Deleted files keep their space until the snapshots holding them are thinned, so attic says how many exist and how old the oldest is, and never thins one. | suggestions |
