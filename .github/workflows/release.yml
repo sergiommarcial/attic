@@ -99,7 +99,9 @@ jobs:
           # for it has the hash its JSON gives.
           root="https://github.com/sergiommarcial/attic/releases/download/$TAG"
           mkdir "$RUNNER_TEMP/bottles"
-          for name in $(gh release view "$TAG" --json assets --jq '.assets[].name | select(endswith(".bottle.json"))'); do
+          # Not inside the for line: a failure here must stop the job, not read as no bottles.
+          names=$(gh release view "$TAG" --json assets --jq '.assets[].name | select(endswith(".bottle.json"))')
+          for name in $names; do
             gh release download "$TAG" --pattern "$name" --dir "$RUNNER_TEMP/bottles"
           done
           set --
