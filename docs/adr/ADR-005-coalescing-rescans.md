@@ -108,14 +108,14 @@ stateDiagram-v2
 
 ## Alternatives considered
 
-- **Ignore known build folders** (`target/`, `node_modules`, ...): removes
+- Ignore known build folders (`target/`, `node_modules`, ...): removes
   attic's best suggestions and needs a list that keeps growing.
-- **Longer FSEvents latency:** one setting, no new state. But every folder
+- Longer FSEvents latency: one setting, no new state. But every folder
   lags by that long, and how FSEvents delivers under constant churn is out of
   our hands, so the cap on rescans isn't guaranteed.
-- **Skip the rescan when the folder looks unchanged:** the cost is the
+- Skip the rescan when the folder looks unchanged: the cost is the
   `lstat` calls themselves, so checking first doesn't save them.
-- **A CPU budget:** throttle the whole service to a share of a core. Simple to
+- A CPU budget: throttle the whole service to a share of a core. Simple to
   say, but the lag becomes unpredictable and a quiet folder can wait behind a
   busy one.
 
