@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "attic"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "attic-core",
  "clap",
@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "attic-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "core-foundation-sys",
  "jwalk",
