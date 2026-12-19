@@ -89,13 +89,13 @@ Installs compiled attic, which took a few minutes and needed Rust. The release
 now also builds a bottle (a prebuilt tarball of the installed files) and the
 formula points at it.
 
-- **Systems:** arm64 on the macOS of two runners, `macos-26` (tag
+- Systems: arm64 on the macOS of two runners, `macos-26` (tag
   `arm64_tahoe`) and `macos-15` (`arm64_sequoia`). Homebrew gives a newer macOS
   the newest older arm64 bottle (`find_older_compatible_tag`), so the first
   serves macOS 26 and later, which includes 27, and the second serves 15. Intel
   and macOS 14 or older build from source as before: the formula keeps its
   `url` and `depends_on "rust" => :build`.
-- **Where:** `.github/workflows/bottle.yml` (reusable, one matrix leg per
+- Where: `.github/workflows/bottle.yml` (reusable, one matrix leg per
   runner). Each leg renders the formula into a throwaway tap, builds with
   `brew install --build-bottle`, writes `brew bottle --json --root-url=<release
   URL>`, installs the result with `brew install ./<file>`, checks it was poured
@@ -103,7 +103,7 @@ formula points at it.
   then uploads the tarball and its JSON to the release (`--clobber`, so a rerun
   replaces them). The files are renamed to the JSON's `filename`: `brew bottle`
   writes `attic--0.5.0...` locally, and the URL Homebrew asks for has one dash.
-- **The formula:** `release.yml` calls the bottle workflow after the release
+- The formula: `release.yml` calls the bottle workflow after the release
   exists, then a `tap` job downloads each JSON, downloads the asset from the
   public release URL and compares its sha256 with the JSON's, and passes only
   the ones that match to `render-formula.sh -b`. `scripts/bottle-block.sh` turns
@@ -111,22 +111,22 @@ formula points at it.
   tag's release, a filename that is not `attic-<version>.<tag>.bottle.tar.gz`, a
   hash that is not 64 lowercase hex, an odd tag or cellar value (these end up in
   Ruby source), and a repeated tag.
-- **Failure:** a leg that fails builds no bottle and the formula goes out
+- Failure: a leg that fails builds no bottle and the formula goes out
   without it (`tap` runs after `!cancelled()`), so that system compiles; the
   run is still red so the owner sees it. A bottle that does not install never
   reaches the release, so never the formula. A hash mismatch between asset and
   JSON leaves that bottle out with a warning.
-- **Checks before a tag:** `make check-formula` audits the formula with and
+- Checks before a tag: `make check-formula` audits the formula with and
   without a bottle block. `bottle-check.yml` runs the same build on the two
   runners against the latest release's source, without uploading, when a pull
   request touches the bottle files or by hand (Actions, "Run workflow"). That
   proves the steps on real runners before a tag depends on them.
-- **Cost:** two macOS arm64 legs per release (Rust from a bottle, then the
-  release build; the time is not measured until the first run), plus the same per pull request that
-  touches those files. Standard arm64 macOS runners are free for public
-  repositories. No new third-party action: the workflow uses `gh`, `jq`, `curl`
+- Cost: two macOS arm64 legs per release (Rust from a bottle, then the
+  release build). The first dry run took 1m49s on `macos-15` and 2m33s on
+  `macos-26`. The same two legs run on a pull request that touches those
+  files. Standard arm64 macOS runners are free for public repositories. No new third-party action: the workflow uses `gh`, `jq`, `curl`
   and `brew`, so no new commit pin.
-- **Trust:** the bottle is built by this repository's workflow from the tag's
+- Trust: the bottle is built by this repository's workflow from the tag's
   source and served from the same release as the source tarball. A reader of the
   formula trusts the tap token (it writes the formula that holds the hashes) and
   who can write release assets. A bottle is ad hoc signed by Homebrew; it is not
@@ -168,13 +168,13 @@ stateDiagram-v2
 
 ## Alternatives considered
 
-- **Prebuilt bottles** with `brew test-bot`: fast installs, more CI to keep
+- Prebuilt bottles with `brew test-bot`: fast installs, more CI to keep
   working. Done in the 2026-12-19 update below, but with `brew bottle` in our
   own workflow, not `test-bot` (it targets a tap's own pull request flow).
-- **homebrew-core:** needs an existing user base first.
-- **`brew bump-formula-pr`:** opens a pull request per release that the owner
+- homebrew-core: needs an existing user base first.
+- `brew bump-formula-pr`: opens a pull request per release that the owner
   then merges by hand. One more step for a one-person tap.
-- **Formula kept by hand in the tap, CI editing `url` and `sha256`:** the tap
+- Formula kept by hand in the tap, CI editing `url` and `sha256`: the tap
   would need a formula pointing at a release that doesn't exist yet, and the
   `service` block would drift from `launchd.rs`.
 
